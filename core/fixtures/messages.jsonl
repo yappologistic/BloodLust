@@ -121,3 +121,4 @@
 {"vein":{"ended":{"flow":1,"lane":2,"at":0,"end":{"failed":{"kind":"unable","detail":"","answer":null}}}}}
 {"vein":{"closed":{"flow":1}}}
 "quit"
+{"host":{"id":101,"reply":{"media":{"title":"Sample","formats":[{"label":"1080p MP4","selector":"bestvideo[height<=1080]+bestaudio/best[height<=1080]","ext":"mp4","size":12345,"audioOnly":false},{"label":"Audio only (Opus)","selector":"bestaudio/best","ext":"opus","size":null,"audioOnly":true}]}}}}

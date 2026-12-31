@@ -23,7 +23,11 @@ pub(crate) fn run(command: &mut Command) -> Result {
 
 /// Runs a program and keeps what it prints. Its errors still go to the terminal.
 pub(crate) fn output(command: &mut Command) -> Result<String> {
-    let ended = command.stderr(Stdio::inherit()).output();
+    let ended = if cfg!(test) {
+        command.output()
+    } else {
+        command.stderr(Stdio::inherit()).output()
+    };
     let out = judge(command, ended, |out| out.status)?;
     String::from_utf8(out.stdout).map_err(|_| format!("{}: its output is not text", shown(command)))
 }
@@ -105,6 +109,7 @@ pub(crate) fn set_mode(path: &Path, mode: u32) -> Result {
 
 /// Windows has no such rights; its packages do not carry any.
 #[cfg(not(unix))]
+#[expect(clippy::unnecessary_wraps, reason = "matches the unix signature")]
 pub(crate) fn set_mode(_: &Path, _: u32) -> Result {
     Ok(())
 }
@@ -140,9 +145,22 @@ mod tests {
         for fails in [run, quietly, |command: &mut Command| {
             output(command).map(drop)
         }] {
-            let wrong = fails(cmd("rustc", &root).arg("--no-such-flag"));
+            let wrong = fails(
+                cmd("rustc", &root)
+                    .arg("--no-such-flag")
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null()),
+            );
             assert!(wrong.unwrap_err().starts_with("rustc --no-such-flag: "));
-            assert_eq!(fails(cmd("rustc", &root).arg("--version")), Ok(()));
+            assert_eq!(
+                fails(
+                    cmd("rustc", &root)
+                        .arg("--version")
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null()),
+                ),
+                Ok(())
+            );
             let absent = fails(&mut cmd("no-such-program", &root));
             assert!(
                 absent

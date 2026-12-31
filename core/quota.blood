@@ -80,7 +80,7 @@ priv fn Engine.needs_at_once(e: Engine, id: u64) -> u64 {
 
 /// Whether all its bytes are here, and only the rest of the work is left.
 pub fn Run.is_whole(r: Run) -> bool {
-    r.phase is .Fetch && if r.stream is .Some(s) { s.is_whole() } else { r.plan.is_whole() }
+    r.phase is .Fetch && if r.stream is .Some(s) { s.is_whole() } else if r.media is .Some(m) { m.finished } else { r.plan.is_whole() }
 }
 
 /// Whoever starts something learns why it waits.

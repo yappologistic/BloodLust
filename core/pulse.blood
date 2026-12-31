@@ -55,6 +55,8 @@ priv fn Engine.beat_of(mut e: Engine, i: u64) -> Beat {
     let r: view Run = e.runs[i]
     let (done, size, lanes) = if r.stream is .Some(s) {
         (s.here(), s.guess(), s.lanes())
+    } else if r.media is .Some(m) {
+        (m.done, m.total, if m.flowing { 1u64 } else { 0u64 })
     } else {
         (r.plan.here(), r.plan.size(), r.plan.segments.count { s => s.flowing })
     }
@@ -66,7 +68,13 @@ priv fn Engine.beat_of(mut e: Engine, i: u64) -> Beat {
 /// Writes what a run knows into its download.
 pub fn Engine.freshen(mut e: Engine, id: u64) {
     let .Some(i) = e.run_of(id) else { return }
-    let here = if e.runs[i].stream is .Some(s) { s.here() } else { e.runs[i].plan.here() }
+    let here = if e.runs[i].stream is .Some(s) {
+        s.here()
+    } else if e.runs[i].media is .Some(m) {
+        m.done
+    } else {
+        e.runs[i].plan.here()
+    }
     if e.list.view(id) is .Some(item) && (item.view.status is .Finished || (e.runs[i].goal is .Some(g) && (g is .Erase || g is .Trash))) { return }
     let safe = e.runs[i].safe()
     e.list.edit(id, Dirt {}) { mut item =>
@@ -95,9 +103,20 @@ priv fn Engine.show_detail(mut e: Engine) {
 priv fn Engine.running_detail(e: Engine, i: u64) -> Detail {
     let r: view Run = e.runs[i]
     let passed = std.num.max(e.now.ns - r.since, SECOND / 10).to_f64() / SECOND.to_f64()
-    let here = if r.stream is .Some(s) { s.here() } else { r.plan.here() }
+    let here = if r.stream is .Some(s) {
+        s.here()
+    } else if r.media is .Some(m) {
+        m.done
+    } else {
+        r.plan.here()
+    }
     let average = (here.saturating_sub(r.here_before).to_f64() / passed).to_u64()
     if r.stream is .Some(s) { return Detail { id: r.id, parts: s.parts(), whole: s.whole(), average, log: [] } }
+    if r.media is .Some(m) {
+        let state: PartState = if m.finished { .Done } else if m.flowing { .Flowing } else { .Connecting }
+        let until = m.total ?? m.done
+        return Detail { id: r.id, parts: [Part { from: 0, at: m.done, until, state }], whole: m.total, average, log: [] }
+    }
     let parts = [part_of(s) for s in r.plan.segments]
     Detail { id: r.id, parts, whole: r.plan.size(), average, log: [] }
 }

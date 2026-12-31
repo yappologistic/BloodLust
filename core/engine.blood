@@ -428,6 +428,7 @@ priv const LEAVE_TIME: u64 = 2 * SECOND
 priv fn Engine.leave(mut e: Engine, answers: bool) {
     if e.leave_at is .Some(_) && answers { return }
     e.leave_at = .Some(e.now.ns + if answers { LEAVE_TIME } else { 0 })
+    if e.draft is .Some(_) { e.close_draft() }
     let ids = [r.id for r in e.runs]
     for id in ids { e.put_back(id) }
     e.forget_undo()

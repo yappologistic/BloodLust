@@ -190,6 +190,7 @@ pub fn Engine.clear_away(mut e: Engine) {
     if e.runs.any({ r => r.phase is .Claim }) { return }
     for t in std.mem.take(mut e.thrown) {
         e.out.push(.Run(.DropPieces { path: pieces_folder(t.own.path) }))
+        e.out.push(.Run(.DropMedia { path: media_folder(t.own.path) }))
         if t.to_trash { e.trash(t.own) } else { e.out.push(.Run(.Drop { own: t.own.clone() })) }
     }
 }
@@ -413,6 +414,7 @@ priv fn Engine.move_to(mut e: Engine, id: u64, folder: str) {
     // Pieces that are not in the file yet are fetched again in any case.
     if !item.part.is_empty() {
         e.out.push(.Run(.DropPieces { path: pieces_folder(item.part) }))
+        e.out.push(.Run(.DropMedia { path: media_folder(item.part) }))
         return e.move_file_of(id, item.own_part(), to, leaf_of(item.part))
     }
     let free = e.free_name(to, item.view.name, id)

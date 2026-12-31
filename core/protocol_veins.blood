@@ -7,6 +7,9 @@ namespace bloodlust_core
 pub enum HostCall {
     /// Ask a server about a file, without fetching it. Answered with `Answer`.
     Look { request: Request }
+    /// Resolve a web video/audio page via `yt-dlp`. Answered with `Media`, `Done` when unsupported,
+    /// or `Failed`.
+    ProbeMedia { id: u64, request: Request }
     /// Fetch a small text, `limit` bytes at most. Answered with `Text`.
     Text { request: Request, limit: u64 }
     /// The same for bytes that are no text, such as the key of a stream. Answered with
@@ -42,6 +45,10 @@ pub enum HostReply {
         @std.Json(flatten: true)
         value: Answer
     }
+    Media {
+        @std.Json(flatten: true)
+        value: MediaInfo
+    }
     Text { answer: Answer, body: str }
     /// The bytes in lower-case hex.
     Bytes { answer: Answer, hex: str }
@@ -52,6 +59,25 @@ pub enum HostReply {
         @std.Json(flatten: true)
         value: Trouble
     }
+}
+
+/// Metadata extracted from a web video/audio page by `yt-dlp`.
+@derive(std.Json, std.Eq, std.Show)
+@std.Json(rename_all: "camelCase")
+pub struct MediaInfo {
+    pub title: str
+    pub formats: Vec<MediaFormat>
+}
+
+/// One selectable quality/format entry presented in the offer dialog.
+@derive(std.Json, std.Eq, std.Show)
+@std.Json(rename_all: "camelCase")
+pub struct MediaFormat {
+    pub label: str
+    pub selector: str
+    pub ext: str
+    pub size: Option<u64>
+    pub audio_only: bool
 }
 
 /// Everything a request needs. The core has put the rules for the site and the login in.
@@ -166,11 +192,25 @@ pub enum VeinOrder {
         whole: bool
         cipher: Option<Cipher>
     }
+    /// Download and merge a web video/audio page via `yt-dlp` and `ffmpeg` into `path`.
+    DrawMedia {
+        flow: u64
+        lane: u64
+        path: str
+        request: Request
+        selector: str
+        ext: str
+        audio_only: bool
+        limit: u64
+        groups: Vec<u64>
+    }
     /// This lane shall end earlier, at `until`, and is no lane with a cipher. Answered with
     /// `Trimmed`.
     Trim { flow: u64, lane: u64, until: u64 }
     /// End this lane. Answered with `Ended`.
     Halt { flow: u64, lane: u64 }
+    /// Stop an in-flight `ProbeMedia` call and its process tree. No report.
+    CancelProbe { id: u64 }
     /// End all lanes, bring everything to the disk and close the file. With `length`, cut it to that
     /// first. Answered with `Closed`, after the last word about each lane.
     Close { flow: u64, length: Option<u64> }

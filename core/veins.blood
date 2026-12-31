@@ -105,7 +105,7 @@ pub fn Engine.connections_of(e: Engine, id: u64) -> u64 {
 
 /// Gives work to free lanes, and closes the file when all of it is there.
 pub fn Engine.go_on(mut e: Engine, i: u64) {
-    if !(e.runs[i].phase is .Fetch) || e.runs[i].stream is .Some(_) { return }
+    if !(e.runs[i].phase is .Fetch) || e.runs[i].stream is .Some(_) || e.runs[i].media is .Some(_) { return }
     if e.runs[i].plan.is_whole() && e.runs[i].plan.lanes() == 0 { return e.close(i, .Finish) }
     if e.now.ns < e.runs[i].wait_until { return }
     let id = e.runs[i].id
@@ -175,12 +175,18 @@ pub fn Engine.hear_vein(mut e: Engine, move r: VeinReport) {
         .Began { flow, lane, answer } => {
             let .Some(i) = e.run_of_flow(flow) else { return }
             e.show_running(i)
-            if e.runs[i].stream is .Some(_) { e.piece_began(i, flow) } else { e.began(i, lane, answer) }
+            if e.runs[i].stream is .Some(_) {
+                e.piece_began(i, flow)
+            } else if e.runs[i].media is .Some(_) {
+                e.media_began(i, answer)
+            } else {
+                e.began(i, lane, answer)
+            }
         }
         .Moved(places) => for p in places { e.lane_moved(p) }
         .Kept(places) => for p in places {
             let .Some(i) = e.run_of_flow(p.flow) else { continue }
-            if e.runs[i].stream is .Some(_) { continue }
+            if e.runs[i].stream is .Some(_) || e.runs[i].media is .Some(_) { continue }
             let more = e.runs[i].plan.kept(p.lane, p.at)
             e.count(i, p.lane, more)
             e.list.edit(e.runs[i].id, Dirt { save: true }) { _ => () }
@@ -193,6 +199,7 @@ pub fn Engine.hear_vein(mut e: Engine, move r: VeinReport) {
         .Ended { flow, lane, at, end } => {
             let .Some(i) = e.run_of_flow(flow) else { return }
             if e.runs[i].stream is .Some(_) { return e.piece_ended(i, flow, at, move end) }
+            if e.runs[i].media is .Some(_) { return e.media_ended(i, lane, at, move end) }
             let more = e.runs[i].plan.ended(lane, at, end is .Full)
             e.count(i, lane, more)
             e.runs[i].lanes.retain { l => l.lane != lane }
@@ -205,6 +212,7 @@ pub fn Engine.hear_vein(mut e: Engine, move r: VeinReport) {
             let _ = e.flows.remove(flow)
             if e.runs[i].stream is .Some(_) { return e.piece_closed(i, flow) }
             e.runs[i].flow = 0
+            if e.runs[i].media is .Some(_) { return e.media_closed(i) }
             e.runs[i].plan.settle()
             if e.runs[i].goal is .Some(.Finish) {
                 e.runs[i].goal = .None
@@ -215,6 +223,78 @@ pub fn Engine.hear_vein(mut e: Engine, move r: VeinReport) {
             }
         }
     }
+}
+
+priv fn Engine.media_began(mut e: Engine, i: u64, a: Answer) {
+    let updated: Option<u64> = .None
+    e.with_media(i) { mut m =>
+        m.flowing = true
+        if a.size is .Some(size) && (m.total is .None || (m.total is .Some(cur) && size > cur)) {
+            m.total = .Some(size)
+            updated = .Some(size)
+        }
+    }
+    if updated is .Some(size) {
+        e.list.change(e.runs[i].id) { mut item => item.view.size = .Some(size) }
+    }
+}
+
+priv fn Engine.media_moved(mut e: Engine, i: u64, at: u64) -> u64 {
+    let more: u64 = 0
+    e.with_media(i) { mut m =>
+        more = at.saturating_sub(m.done)
+        if at > m.done { m.done = at }
+        if m.total is .Some(whole) && m.done > whole { m.total = .Some(m.done) }
+    }
+    more
+}
+
+priv fn Engine.media_ended(mut e: Engine, i: u64, lane: u64, at: u64, move end: End) {
+    let .Some(m) = std.mem.replace(mut e.runs[i].media, .None) else { return }
+    let more: u64 = 0
+    m.flowing = false
+    match move end {
+        .Full => {
+            more = at.saturating_sub(m.done)
+            m.done = at
+            m.total = .Some(at)
+            m.finished = true
+            let done_spans: Vec<Span> = if at > 0 { [Span { from: 0, until: at }] } else { [] }
+            e.runs[i].plan = plan_of(.Some(at), done_spans)
+            e.runs[i].length = at
+            e.list.change(e.runs[i].id) { mut item =>
+                item.view.size = .Some(at)
+                item.view.done = at
+                item.spans = done_spans.clone()
+            }
+        }
+        .Halted => {}
+        .Failed(trouble) => { m.failed = .Some(move trouble) }
+    }
+    e.runs[i].media = .Some(move m)
+    e.count(i, lane, more)
+}
+
+priv fn Engine.media_closed(mut e: Engine, i: u64) {
+    let goal = e.runs[i].goal
+    if goal is .Some(g) && !(g is .Finish) { return e.end_run(i, goal) }
+    let finished = false
+    let failed: Option<Trouble> = .None
+    e.with_media(i) { mut m =>
+        finished = m.finished
+        failed = std.mem.replace(mut m.failed, .None)
+    }
+    if finished {
+        e.runs[i].goal = .None
+        return e.check(i)
+    }
+    if move failed is .Some(trouble) {
+        e.runs[i].phase = .Space
+        let (fault, verdict) = judge(trouble, false)
+        if verdict is .Final { e.fail(i, move fault) } else { e.try_later(i, move fault, 0) }
+        return
+    }
+    e.end_run(i, .None)
 }
 
 priv fn Engine.show_running(mut e: Engine, i: u64) {
@@ -239,7 +319,13 @@ priv fn Engine.began(mut e: Engine, i: u64, lane: u64, a: Answer) {
 
 priv fn Engine.lane_moved(mut e: Engine, p: Place) {
     let .Some(i) = e.run_of_flow(p.flow) else { return }
-    let more = if e.runs[i].stream is .Some(_) { e.piece_moved(i, p.flow, p.at) } else { e.runs[i].plan.moved(p.lane, p.at) }
+    let more = if e.runs[i].stream is .Some(_) {
+        e.piece_moved(i, p.flow, p.at)
+    } else if e.runs[i].media is .Some(_) {
+        e.media_moved(i, p.at)
+    } else {
+        e.runs[i].plan.moved(p.lane, p.at)
+    }
     e.count(i, p.lane, more)
 }
 

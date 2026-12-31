@@ -63,6 +63,23 @@ test "a file is written over only while it is the one that somebody has seen" {
     }
 }
 
+test "staged media files go, and what somebody has put between them stays" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("bloodlust")?
+        defer t.close_quiet()
+        for name in ["", "notes.txt", "media", "media_other.mp4"] {
+            let folder = path_in(t.path(), "m$name.media")
+            std.sys.Fs.make_dir_all(folder)?
+            for artifact in ["media.mp4.part", "media.f137.mp4", "media.mp4.ytdl", "media.mp4.part-Frag1", name.clone()] {
+                if !artifact.is_empty() { std.sys.write_text(path_in(folder, artifact), "x")? }
+            }
+            let _ = do_it(.DropMedia { path: folder.clone() })
+            assert std.sys.Fs.exists(folder)? == !name.is_empty()
+            if !name.is_empty() { assert [f.name.clone() for f in std.sys.Fs.list(folder)?] == [name.clone()] }
+        }
+    }
+}
+
 test "the pieces of a stream go, and what somebody has put between them stays" {
     provide { std.sys.Host } {
         let t = std.r#test.TempDir.with_prefix("bloodlust")?

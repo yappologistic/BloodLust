@@ -54,6 +54,15 @@ pub struct Joined {
     pub whole: u64
 }
 
+/// Selected `yt-dlp` format specification for a web video/audio page.
+@derive(std.Json, std.Eq, std.Show)
+@std.Json(rename_all: "camelCase")
+pub struct MediaSpec {
+    pub selector: str
+    pub ext: str
+    pub audio_only: bool
+}
+
 /// The bytes of a run that are on the disk for sure: of a file, or of a stream.
 pub struct Safe {
     pub spans: Vec<Span>
@@ -83,6 +92,8 @@ pub struct Item {
     /// Sorted, with gaps between them.
     pub spans: Vec<Span> = []
     pub stream: Option<Joined> = .None
+    /// Present when this download is fetched via `yt-dlp` + `ffmpeg`.
+    pub media: Option<MediaSpec> = .None
     /// The unfinished file, or empty before it was made. It keeps its name when the download gets
     /// another one.
     pub part: str = ""
@@ -149,6 +160,7 @@ priv struct Saved {
     @std.Json(omit_empty: true) elsewhere: Option<bool>
     @std.Json(omit_empty: true) spans: Vec<Span>
     @std.Json(omit_empty: true) stream: Option<Joined>
+    @std.Json(omit_empty: true) media: Option<MediaSpec>
     @std.Json(omit_empty: true) part: str
     @std.Json(omit_empty: true) part_number: Option<u64>
     @std.Json(omit_empty: true) modified: Option<i64>
@@ -182,7 +194,7 @@ priv fn to_saved(item: Item) -> Saved {
         connections: unless(v.connections, 0), limit: unless(v.limit, 0), user: v.user, headers: v.headers,
         finished: unless(v.finished, 0), ran: unless(v.ran, 0), missing: unless(v.missing, false), checksum: sum, same_as: item.same_as.clone(),
         elsewhere: unless(item.elsewhere, false),
-        spans: item.spans.clone(), stream: item.stream.clone(), part: item.part.clone(), part_number: unless(item.part_number, 0), modified: unless(item.modified, 0),
+        spans: item.spans.clone(), stream: item.stream.clone(), media: item.media.clone(), part: item.part.clone(), part_number: unless(item.part_number, 0), modified: unless(item.modified, 0),
         named: unless(item.named, false), given: unless(item.given, false), placed: unless(item.placed, false),
         over: item.over, page_ok: unless(item.page_ok, false),
         no_parts: unless(item.no_parts, false), has_password: unless(item.has_password, false),
@@ -212,6 +224,7 @@ priv fn from_saved(move s: Saved) -> Item {
         elsewhere: s.elsewhere ?? false
         spans: s.spans
         stream: s.stream
+        media: s.media
         part: s.part
         part_number: s.part_number ?? 0
         modified: s.modified ?? 0

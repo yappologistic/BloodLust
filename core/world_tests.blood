@@ -234,7 +234,7 @@ pub fn World.act(mut w: World, move effects: Vec<Effect>) {
                 if w.tells { w.tale.push(job_words(job)) }
                 let lane = match job {
                     .Append { .. } | .Save { .. } => 0u64
-                    .Claim { .. } | .Place { .. } | .Look { .. } | .Drop { .. } | .DropPieces { .. } => 1
+                    .Claim { .. } | .Place { .. } | .Look { .. } | .Drop { .. } | .DropPieces { .. } | .DropMedia { .. } => 1
                     .Move { .. } | .Join { .. } => 2
                     .Digest { .. } => 3
                 }
@@ -440,6 +440,7 @@ pub fn World.answer(mut w: World, move call: HostCall) -> HostReply {
             if a.status >= 400 { return .Failed(trouble_with(.Status, .Some(a.clone()))) }
             .Answer(if wants_all(request, a) { Answer { status: 200, ranges: false, ..a } } else { a })
         }
+        .ProbeMedia { .. } => .Done
         .Text { request, .. } => {
             if w.is_unlucky() { return .Failed(trouble_with(.Silence, .None)) }
             let a = w.answer_of(request.url)
@@ -539,6 +540,7 @@ pub fn World.do_order(mut w: World, move order: VeinOrder) {
             w.reports.push(.Closed { flow })
         }
         .Limit { group, rate } => if rate == 0 { let _ = w.limits.remove(group) } else { w.limits.insert(group, rate) }
+        .DrawMedia { .. } | .CancelProbe { .. } => {}
         .Network { .. } => {}
     }
 }

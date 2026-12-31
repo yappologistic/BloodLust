@@ -225,7 +225,10 @@ mod tests {
         assert!(is_above(asks, browser));
         // SAFETY: the calls take plain values, and both windows are of this thread.
         let style = unsafe { GetWindowLongPtrW(asks, GWL_EXSTYLE) };
-        assert_eq!(style & WS_EX_TOPMOST as isize, 0);
+        assert_eq!(
+            isize::try_from(WS_EX_TOPMOST).map(|flag| style & flag),
+            Ok(0)
+        );
         for window in [asks, browser] {
             // SAFETY: as above.
             unsafe { DestroyWindow(window) };

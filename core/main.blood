@@ -56,7 +56,7 @@ priv const LANE_COUNT: u64 = 4
 priv fn Lanes.of(l: Lanes, job: Job) -> view std.sync.Channel<Job> from { l } {
     match job {
         .Append { .. } | .Save { .. } => l.book
-        .Claim { .. } | .Place { .. } | .Look { .. } | .Drop { .. } | .DropPieces { .. } => l.folder
+        .Claim { .. } | .Place { .. } | .Look { .. } | .Drop { .. } | .DropPieces { .. } | .DropMedia { .. } => l.folder
         .Move { .. } | .Join { .. } => l.haul
         .Digest { .. } => l.digest
     }

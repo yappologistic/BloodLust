@@ -208,7 +208,7 @@ fn quality(state: &State, look: &Look, item: &DraftItem) -> Option<El> {
     Some(rune::el().shrink_by(0.0).child(slot).children(menu))
 }
 
-const QUALITY: f32 = 160.0;
+const QUALITY: f32 = 216.0;
 
 fn at(all: &[String], at: u32) -> Option<&String> {
     all.get(usize::try_from(at).ok()?)
@@ -222,7 +222,7 @@ fn sign_of(state: &State, item: &DraftItem) -> Sign {
         .find(|own| Some(own.id) == item.category);
     match own {
         Some(category) => sign_named(&category.sign),
-        None if item.kind == Kind::Stream => Sign::Film,
+        None if item.kind == Kind::Stream || !item.variants.is_empty() => Sign::Film,
         None => Sign::Document,
     }
 }

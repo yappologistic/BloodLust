@@ -11,6 +11,7 @@ mod grab;
 mod host;
 mod http;
 mod inside;
+mod media;
 pub mod notify;
 pub mod sound;
 pub mod system;

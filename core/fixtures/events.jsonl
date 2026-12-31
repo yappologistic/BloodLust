@@ -70,3 +70,6 @@
 {"vein":{"close":{"flow":1,"length":1048576}}}
 {"vein":{"limit":{"group":0,"rate":2000000}}}
 {"vein":{"network":{"userAgent":"","proxy":{"mode":"system","address":"","user":"","password":"","hasPassword":false,"except":["localhost"]},"patience":30,"trustAll":false}}}
+{"host":{"id":101,"call":{"probeMedia":{"id":1,"request":{"url":"https://example.org/watch?v=1","headers":[],"userAgent":"","referrer":"","user":"","password":"","sameAs":""}}}}}
+{"vein":{"drawMedia":{"flow":1,"lane":2,"path":"/tmp/video.mp4.part","request":{"url":"https://example.org/watch?v=1","headers":[],"userAgent":"","referrer":"","user":"","password":"","sameAs":""},"selector":"bestvideo+bestaudio/best","ext":"mp4","audioOnly":false,"limit":0,"groups":[0,5]}}}
+{"vein":{"cancelProbe":{"id":1}}}

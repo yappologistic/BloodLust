@@ -23,6 +23,7 @@ use tokio::time::timeout;
 
 pub(crate) use self::address::Address;
 pub(crate) use self::body::Body;
+pub(crate) use self::dial::{Dialled, basic};
 use self::head::Head;
 pub(crate) use self::head::{Packing, Span};
 use self::pool::{Pool, Pooled};
@@ -111,6 +112,17 @@ impl Http {
     /// How long a server may say nothing.
     pub(crate) fn patience(&self) -> Duration {
         lock(&self.net).patience()
+    }
+
+    /// Snapshot of the currently active network settings.
+    pub(crate) fn network(&self) -> Network {
+        lock(&self.net).network.clone()
+    }
+
+    /// Opens an upstream connection for a plain HTTP proxy request using the active proxy rules.
+    pub(crate) async fn dial_plain(&self, to: &Address) -> Result<Dialled> {
+        let net = Arc::clone(&lock(&self.net));
+        dial::dial(to, &net.proxies, &net.trust).await
     }
 
     /// Asks, follows redirects, and gives back the last answer whatever its status.
@@ -276,7 +288,7 @@ fn has_login(request: &Request, first: &Address) -> bool {
         || request.headers.iter().any(|header| is_secret(&header.name))
 }
 
-fn is_secret(name: &str) -> bool {
+pub(crate) fn is_secret(name: &str) -> bool {
     ["cookie", "authorization"]
         .iter()
         .any(|secret| name.eq_ignore_ascii_case(secret))
@@ -339,7 +351,7 @@ fn question(
     let brought = to.login().filter(|_| to.login() != first.login());
     let login = brought.or(given.filter(|_| home));
     if let Some(login) = &login {
-        add("Authorization", &dial::basic(login));
+        add("Authorization", &basic(login));
     }
     let has = |name: &str| {
         let mut headers = request.headers.iter();

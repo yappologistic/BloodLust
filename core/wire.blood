@@ -122,6 +122,7 @@ priv fn read_reply(reply: std.json.DocNode) -> Option<HostReply> {
     .Some(match name {
         "done" => .Done
         "answer" => .Answer(read_answer(n)?)
+        "media" => .Media(read_media(n)?)
         "text" => .Text { answer: read_answer(n.get("answer")?)?, body: str_at(n, "body")? }
         "bytes" => .Bytes { answer: read_answer(n.get("answer")?)?, hex: str_at(n, "hex")? }
         "space" => .Space(whole_at(n, "free")?)
@@ -189,6 +190,23 @@ priv fn read_answer(n: std.json.DocNode) -> Option<Answer> {
         media: str_at(n, "media")?,
         disposition: str_at(n, "disposition")?,
         retry_after: whole_at(n, "retryAfter")?,
+    })
+}
+
+priv fn read_media(n: std.json.DocNode) -> Option<MediaInfo> {
+    .Some(MediaInfo {
+        title: str_at(n, "title")?,
+        formats: read_list(n.get("formats")?, { x => read_media_format(x) })?,
+    })
+}
+
+priv fn read_media_format(n: std.json.DocNode) -> Option<MediaFormat> {
+    .Some(MediaFormat {
+        label: str_at(n, "label")?,
+        selector: str_at(n, "selector")?,
+        ext: str_at(n, "ext")?,
+        size: whole_at(n, "size"),
+        audio_only: bool_at(n, "audioOnly")?,
     })
 }
 

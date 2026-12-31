@@ -12,6 +12,8 @@ pub enum Phase {
     /// The keyring is asked for a password.
     Secret
     Look
+    /// Inspecting a web media page with `yt-dlp` (for quiet-added links).
+    Probe
     Claim
     /// The ledger has to know what the file is said to have before a byte in it changes. Otherwise
     /// an old line would claim bytes of a new file, after a crash.
@@ -46,6 +48,17 @@ pub struct LaneSpeed {
     pub lane: u64
     pub speed: Speed
     pub since: u64
+}
+
+/// Active state of a `yt-dlp` + `ffmpeg` media download.
+pub struct MediaRun {
+    pub spec: MediaSpec
+    pub lane: u64 = 0
+    pub done: u64 = 0
+    pub total: Option<u64> = .None
+    pub flowing: bool = false
+    pub finished: bool = false
+    pub failed: Option<Trouble> = .None
 }
 
 pub struct Run {
@@ -83,11 +96,21 @@ pub struct Run {
     /// The checksum job, or 0.
     pub work: u64 = 0
     pub stream: Option<StreamRun> = .None
+    pub media: Option<MediaRun> = .None
+    /// Active `ProbeMedia` id, or 0 when not probing.
+    pub probe_id: u64 = 0
     pub last_beat: Option<Beat> = .None
 }
 
 /// What the disk has for sure.
 pub fn Run.safe(r: Run) -> Safe { Safe { spans: r.plan.spans(), stream: if r.stream is .Some(s) { .Some(s.saved()) } else { .None } } }
+
+/// Changes the media run at `i`.
+pub fn Engine.with_media(mut e: Engine, i: u64, f: |mut MediaRun| -> () from { f }) {
+    let .Some(m) = std.mem.replace(mut e.runs[i].media, .None) else { return }
+    f(mut m)
+    e.runs[i].media = .Some(move m)
+}
 
 /// What an answer from the window is for.
 pub enum Ask {
@@ -158,12 +181,17 @@ pub fn Engine.start_run(mut e: Engine, id: u64, queue: u64) {
     }
     let .Some(item) = e.list.view(id) else { return }
     let plan = plan_of(item.view.size, item.spans)
+    let media_done = plan.here()
+    let media_whole = plan.is_whole()
     let run = Run {
-        id, number: e.last_number + 1, queue, here_before: plan.here(), plan, speed: Speed.at(e.now.ns), since: e.now.ns,
+        id, number: e.last_number + 1, queue, here_before: media_done, plan, speed: Speed.at(e.now.ns), since: e.now.ns,
     }
     e.last_number += 1
     if e.runs.is_empty() { e.pulse.total = Speed.at(e.now.ns) }
     if item.view.kind is .Stream { run.stream = .Some(StreamRun.of(item.stream)) }
+    if item.media is .Some(spec) {
+        run.media = .Some(MediaRun { spec: spec.clone(), done: media_done, total: item.view.size, finished: media_whole })
+    }
     e.runs.push(move run)
     e.clock.worked = true
     // This is not the moment to leave the computer.
@@ -187,6 +215,7 @@ pub fn Engine.prepare(mut e: Engine, i: u64) {
         return
     }
     if item.view.kind is .Stream { return e.prepare_stream(i) }
+    if e.runs[i].media is .Some(_) { return e.claim(i) }
     let fresh = item.looked > 0 && e.now.ms - item.looked < FACTS_AGE && item.view.resumable is .Some(_)
     if fresh || e.runs[i].plan.is_whole() { return e.claim(i) }
     e.runs[i].phase = .Look
@@ -204,6 +233,42 @@ pub fn Engine.run_answered(mut e: Engine, number: u64, move reply: HostReply) {
             .Answer(answer) => e.looked(i, answer)
             .Failed(trouble) => e.look_failed(i, trouble)
             _ => {}
+        }
+        .Probe => {
+            e.runs[i].probe_id = 0
+            match move reply {
+            .Media(info) => e.probed_media(i, move info)
+            .Done => {
+                let id = e.runs[i].id
+                e.list.edit(id, Dirt { save: true }) { mut item => item.page_ok = true }
+                e.fail(i, page_fault())
+            }
+            .Failed(trouble) => {
+                let (fault, verdict) = judge(trouble, false)
+                match verdict {
+                    .Final => {
+                        let id = e.runs[i].id
+                        e.list.edit(id, Dirt { save: true }) { mut item => item.page_ok = true }
+                        let pf = page_fault()
+                        if !fault.detail.is_empty() { pf.detail = fault.detail.clone() }
+                        e.fail(i, move pf)
+                    }
+                    .Again { wait } | .Slower { wait } => {
+                        let id = e.runs[i].id
+                        let tries: u32 = if e.list.view(id) is .Some(item) { item.tries + 1 } else { 1 }
+                        if tries >= e.settings.downloads.retries {
+                            e.list.edit(id, Dirt { save: true }) { mut item => item.page_ok = true }
+                            let pf = page_fault()
+                            if !fault.detail.is_empty() { pf.detail = fault.detail.clone() }
+                            e.fail(i, move pf)
+                        } else {
+                            e.try_later(i, move fault, wait)
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
         }
         .Space => e.spaced(i, if reply is .Space { free } { .Some(free) } else { .None })
         // The file is there, whatever its date says.
@@ -226,9 +291,13 @@ priv fn Engine.looked(mut e: Engine, i: u64, a: Answer) {
     let .Some(item) = e.list.view(id) else { return }
     if e.runs[i].plan.here() > 0 && !(belongs(item, a) && a.ranges) { return e.fail(i, changed_fault()) }
     if is_page(a, item.view.url) && !item.page_ok {
-        // Whoever goes on in spite of this wants the page.
-        e.list.edit(id, Dirt { save: true }) { mut item => item.page_ok = true }
-        return e.fail(i, page_fault())
+        e.runs[i].phase = .Probe
+        let probe_id = e.number()
+        e.runs[i].probe_id = probe_id
+        let request = e.request_for(item)
+        request.same_as = ""
+        e.ask(.Run { number: e.runs[i].number }, .ProbeMedia { id: probe_id, request })
+        return
     }
     e.settle(id, a)
     let .Some(item) = e.list.view(id) else { return }
@@ -238,6 +307,42 @@ priv fn Engine.looked(mut e: Engine, i: u64, a: Answer) {
     }
     if a.ranges && e.runs[i].plan.here() > 0 { return e.claim(i) }
     e.runs[i].plan = plan_of(item.view.size, [])
+    e.claim(i)
+}
+
+/// A quiet-added web page turned out to be supported by `yt-dlp`.
+priv fn Engine.probed_media(mut e: Engine, i: u64, move info: MediaInfo) {
+    let id = e.runs[i].id
+    if info.formats.is_empty() {
+        e.list.edit(id, Dirt { save: true }) { mut item => item.page_ok = true }
+        return e.fail(i, page_fault())
+    }
+    let f = info.formats[0].clone()
+    let size = f.size
+    let base = if info.title.is_empty() { "video" } else { info.title }
+    let raw = if f.ext.is_empty() { base } else { "$base.${f.ext}" }
+    let spec = MediaSpec { selector: f.selector.clone(), ext: f.ext.clone(), audio_only: f.audio_only }
+    let .Some(item) = e.list.view(id) else { return }
+    let name = if item.named { item.view.name.clone() } else { clean_name(raw) }
+    let category = item.view.category
+    let folder = item.view.folder.clone()
+    if !item.placed {
+        category = e.realm.category_of(name, item.view.url)
+        folder = e.folder_for(category)
+    }
+    if name != item.view.name || folder != item.view.folder { name = e.free_name(folder, name, id) }
+    let (now, one_case) = (e.now.ms, e.list.one_case)
+    e.list.change(id) { mut item =>
+        item.named = true
+        item.placed = true
+        item.goes_to(folder, name, one_case)
+        item.view.category = category
+        item.view.size = size
+        item.view.resumable = .Some(true)
+        item.media = .Some(spec.clone())
+        item.looked = now
+    }
+    e.runs[i].media = .Some(MediaRun { spec, total: size })
     e.claim(i)
 }
 
@@ -331,6 +436,12 @@ pub fn Engine.claimed(mut e: Engine, number: u64, move end: Claimed) {
         .New { part, number: at } => {
             if e.runs[i].plan.here() > 0 || e.runs[i].stream_length() > 0 { e.note(id, "The unfinished file is gone, or was changed. It starts over.") }
             if e.runs[i].plan.here() > 0 { e.runs[i].plan = plan_of(e.runs[i].plan.size(), []) }
+            if e.runs[i].media is .Some(_) {
+                e.with_media(i) { mut m =>
+                    m.done = 0
+                    m.finished = false
+                }
+            }
             e.runs[i].stream_from_start()
             // There was no such file, so whoever is said to have it has lost it.
             // Those that are off the list would throw it away in the end, or are about to.
@@ -366,6 +477,14 @@ pub fn Engine.claimed(mut e: Engine, number: u64, move end: Claimed) {
 priv fn Engine.known(mut e: Engine, i: u64) {
     let (id, number) = (e.runs[i].id, e.runs[i].number)
     if e.runs[i].stream is .Some(_) { return e.go_on_stream(i) }
+    if e.runs[i].media is .Some(m) {
+        if e.runs[i].plan.is_whole() && e.runs[i].plan.size() == .Some(e.runs[i].length) { return e.check(i) }
+        if m.total is .None { return e.open_media(i) }
+        e.runs[i].phase = .Space
+        let .Some(item) = e.list.view(id) else { return }
+        e.ask(.Run { number }, .Space { folder: item.view.folder.clone() })
+        return
+    }
     // One that is longer or shorter than it should be is put right by opening and closing it.
     if e.runs[i].plan.is_whole() && e.runs[i].plan.size() == .Some(e.runs[i].length) { return e.check(i) }
     if e.runs[i].plan.size() is .None { return e.open(i) }
@@ -385,15 +504,58 @@ priv fn Engine.spaced(mut e: Engine, i: u64, free: Option<u64>) {
     if free is .Some(bytes) && needed > bytes.saturating_sub(others) {
         return e.fail(i, space_fault(size_words(needed), size_words(bytes.saturating_sub(others))))
     }
-    e.open(i)
+    if e.runs[i].media is .Some(_) { e.open_media(i) } else { e.open(i) }
 }
 
 /// Bytes that a run will still take from the disk, as far as that is known. A file that has taken all
 /// of its room at once needs no more.
 priv fn Engine.room_for(e: Engine, r: Run) -> u64 {
+    if r.media is .Some(m) {
+        return if m.total is .Some(size) { size.saturating_sub(m.done) } else { 0 }
+    }
     let .Some(size) = r.plan.size() else { return 0 }
     if e.settings.downloads.allocate is .Full && (r.phase is .Fetch || r.length >= size) { return 0 }
     size.saturating_sub(r.plan.here())
+}
+
+priv fn min_limit(a: u64, b: u64) -> u64 {
+    if a == 0 { b } else if b == 0 { a } else { std.num.min(a, b) }
+}
+
+priv fn Engine.media_limit(e: Engine, item: Item) -> u64 {
+    let lim = item.view.limit
+    if e.settings.downloads.limited { lim = min_limit(lim, e.settings.downloads.limit) }
+    if item.view.queue is .Some(q) && e.realm.queue(q) is .Some(queue) { lim = min_limit(lim, queue.limit) }
+    if e.realm.site_of(item.view.url) is .Some(site) { lim = min_limit(lim, site.limit) }
+    lim
+}
+
+priv fn Engine.open_media(mut e: Engine, i: u64) {
+    let id = e.runs[i].id
+    let .Some(item) = e.list.view(id) else { return }
+    let path = item.part.clone()
+    let request = e.request_for(item)
+    let limit = e.media_limit(item)
+    let site_id = e.realm.site_id_of(item.view.url)
+    let (selector, ext, audio_only) = if e.runs[i].media is .Some(m) {
+        (m.spec.selector.clone(), m.spec.ext.clone(), m.spec.audio_only)
+    } else {
+        return
+    }
+    let flow = e.number()
+    let lane = e.number()
+    let groups = e.groups_for(id)
+    e.runs[i].phase = .Fetch
+    e.runs[i].flow = flow
+    e.runs[i].site = site_id
+    e.with_media(i) { mut m =>
+        m.lane = lane
+        m.flowing = false
+        m.finished = false
+        m.failed = .None
+    }
+    e.flows.insert(flow, e.runs[i].number)
+    e.say(.Vein(.DrawMedia { flow, lane, path, request, selector, ext, audio_only, limit, groups }))
 }
 
 priv fn Engine.open(mut e: Engine, i: u64) {
@@ -412,7 +574,7 @@ priv fn Engine.open(mut e: Engine, i: u64) {
 pub fn Engine.close(mut e: Engine, i: u64, goal: Goal) {
     e.runs[i].goal = .Some(goal)
     e.runs[i].phase = .Close
-    let length: Option<u64> = if goal is .Finish { e.runs[i].plan.size() } else { .None }
+    let length: Option<u64> = if goal is .Finish && e.runs[i].media is .None { e.runs[i].plan.size() } else { .None }
     e.say(.Vein(.Close { flow: e.runs[i].flow, length }))
 }
 
@@ -436,6 +598,7 @@ pub fn Run.wish(mut r: Run, goal: Goal) {
 /// The run is over. The download keeps what is there.
 pub fn Engine.end_run(mut e: Engine, i: u64, goal: Option<Goal>) {
     let run = e.runs.swap_remove(i) catch { NotFound => return }
+    if run.probe_id != 0 { e.say(.Vein(.CancelProbe { id: run.probe_id })) }
     if run.work != 0 { e.stop_check(run.work) }
     e.limit(download_group(run.id), 0)
     e.pulse.dirty = true
@@ -577,6 +740,7 @@ priv fn Engine.place(mut e: Engine, i: u64) {
     let .Some(item) = e.list.view(e.runs[i].id) else { return }
     // First, so that nothing is left to do once the window hears that it is finished.
     if e.runs[i].stream is .Some(_) { e.out.push(.Run(.DropPieces { path: pieces_folder(item.part) })) }
+    if e.runs[i].media is .Some(_) { e.out.push(.Run(.DropMedia { path: media_folder(item.part) })) }
     e.out.push(.Run(.Place {
         id: e.runs[i].number, part: item.part.clone(), folder: item.view.folder.clone(), name: item.view.name.clone(), over: item.over,
     }))
@@ -633,4 +797,12 @@ priv fn Engine.finish(mut e: Engine, i: u64, name: str) {
     }
 }
 
-priv fn Run.whole_size(r: Run) -> u64 { if r.stream is .Some(s) { s.length } else { r.plan.size() ?? r.plan.here() } }
+priv fn Run.whole_size(r: Run) -> u64 {
+    if r.stream is .Some(s) {
+        s.length
+    } else if r.media is .Some(m) {
+        m.total ?? m.done
+    } else {
+        r.plan.size() ?? r.plan.here()
+    }
+}
