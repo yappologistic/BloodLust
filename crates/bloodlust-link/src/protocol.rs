@@ -50,6 +50,12 @@ pub enum Msg {
         key: u32,
         files: Vec<FoundFile>,
     },
+    /// Which qualities the stream behind a link has. Answered with [`Event::Qualities`] under this
+    /// number.
+    AskQualities {
+        number: u64,
+        link: Link,
+    },
 
     /// Start or go on, also after a failure.
     Resume {
@@ -215,6 +221,19 @@ pub struct Link {
     pub page: String,
     /// Sent with every request for it: cookies, for example.
     pub headers: Vec<Header>,
+    /// The quality that was chosen for a stream, as in [`Quality::label`], or empty. Not every
+    /// browser says it.
+    #[serde(default)]
+    pub quality: String,
+}
+
+/// One that a stream can be loaded in.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Quality {
+    pub label: String,
+    /// The address of its own list.
+    pub url: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -334,6 +353,12 @@ pub enum Event {
     Detail(Detail),
     /// What is about to be added, or nothing.
     Draft(Option<Draft>),
+    /// The answer to [`Msg::AskQualities`], the best first. Empty when there is no choice, or nobody
+    /// can tell.
+    Qualities {
+        number: u64,
+        all: Vec<Quality>,
+    },
     Queues(Vec<Queue>),
     Categories(Vec<Category>),
     Sites(Vec<Site>),

@@ -112,6 +112,10 @@ pub fn page_fault() -> Fault {
     fault(.Link, "This is a web page, not a file", "The link leads to a page. Open it in your browser and copy the link of the file itself, or keep the page if that is what you want.")
 }
 
+pub fn quality_fault() -> Fault {
+    fault(.Changed, "This quality is not there any more", "The stream has others by now. Choose one of them.")
+}
+
 pub fn sum_fault(expected: str, found: str) -> Fault {
     let f = fault(.Checksum, "The file is not what it should be", "Its checksum is different. It was damaged on the way, or someone changed it. Start over, and do not open it.")
     f.detail = "$found instead of $expected"

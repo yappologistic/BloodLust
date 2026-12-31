@@ -56,7 +56,11 @@ impl State {
             Event::Settings(settings) => self.settings = Some(Arc::new(settings)),
             Event::Countdown(countdown) => self.countdown = countdown,
             Event::Update(update) => self.update = Arc::new(update),
-            other @ (Event::Notice(_) | Event::Omen(_) | Event::Host { .. } | Event::Vein(_)) => {
+            other @ (Event::Notice(_)
+            | Event::Omen(_)
+            | Event::Qualities { .. }
+            | Event::Host { .. }
+            | Event::Vein(_)) => {
                 return Some(other);
             }
         }

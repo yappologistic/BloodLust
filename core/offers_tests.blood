@@ -6,7 +6,7 @@ priv const COOKIE: str = "secret=1"
 /// One link, as an extension sends it.
 priv fn from_browser(url: str, name: str) -> Offer {
     let headers: Vec<Header> = [Header { name: "Cookie", value: COOKIE.clone() }]
-    Offer { via: .Browser, links: [Link { url: url.clone(), name: name.clone(), page: "https://a.org/", headers }], ..one_link("") }
+    Offer { via: .Browser, links: [Link { url: url.clone(), name: name.clone(), page: "https://a.org/", headers, quality: "" }], ..one_link("") }
 }
 
 test "a link from the browser is asked for as it is, whatever is in it" {
@@ -92,7 +92,7 @@ test "a link in the dialog that comes again from the browser takes over what is 
         assert w.window.draft is .Some(d) && d.items.len() == 1 && d.text == url
         assert w.window.draft is .Some(d) && d.items[0].fault is .None && d.items[0].chosen && d.items[0].size == .Some(1_000)
         // The same once more, with less than is known: nothing is lost, and nobody is asked.
-        w.send(.Offer { value: Offer { quiet: false, links: [Link { url: url.clone(), name: "", page: "", headers: [] }], ..one_link(url) } })
+        w.send(.Offer { value: Offer { quiet: false, links: [Link { url: url.clone(), name: "", page: "", headers: [], quality: "" }], ..one_link(url) } })
         assert w.window.draft is .Some(d) && d.text == url && !(w.calls.any { c => c.1 is .Look { .. } })
         w.send(.AcceptDraft { start: .Later })
         let d = w.shown(1)
@@ -223,4 +223,110 @@ test "the login of a site is not sent in the open for a file that was found" {
         assert w.window.draft is .Some(d) && [i.url.clone() for i in d.items] == [start.clone(), free.clone()]
         assert w.window.notices.any({ n => n.message == "1 file was left out." }) && w.wrong == ""
     }
+}
+
+/// A stream in two qualities, and nothing else.
+priv fn in_two() -> World {
+    let w = World.new(2)
+    let list = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=1920x1080\n1.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=1280x720\n2.m3u8\n"
+    w.web.insert(S.clone(), Served { size: 0, media: "application/x-mpegurl", body: list })
+    w.web.insert("https://a.org/2.m3u8", Served { size: 0, media: "application/x-mpegurl", body: "#EXTM3U\n#EXTINF:4,\n0.ts\n#EXT-X-ENDLIST\n" })
+    w.web.insert("https://a.org/0.ts", Served { size: 1_000 })
+    w.web.insert(X.clone(), Served { size: 1_000 })
+    w.open()
+    w
+}
+
+test "the browser hears which qualities a stream has, and always gets an answer" {
+    let w = in_two()
+    for (number, url) in [(0u64, S.clone()), (1, X.clone()), (2, "https://a.org/2.m3u8"), (3, "nowhere")] {
+        w.send(.AskQualities { number, link: from_browser(url, "").links[0].clone() })
+    }
+    w.rest()
+    assert w.window.qualities.len() == 4 && w.window.draft is .None && w.wrong == ""
+    for (number, all) in w.window.qualities {
+        let labels = [q.label.clone() for q in all]
+        assert if number == 0 { labels == ["1080p · 900 kbit/s", "720p · 500 kbit/s"] && all[1].url == "https://a.org/2.m3u8" } else { all.is_empty() }
+    }
+}
+
+test "the quality that was chosen in the browser is the one that is loaded" {
+    for quiet in [true, false] {
+        let w = in_two()
+        let offer = from_browser(S, "")
+        offer.links[0].quality = "720p · 500 kbit/s"
+        w.send(.Offer { value: Offer { quiet, ..offer } })
+        w.rest()
+        if !quiet {
+            assert w.window.draft is .Some(d) && d.items[0].variant == 1
+            w.send(.AcceptDraft { start: .Now })
+            w.rest()
+        }
+        let d = w.shown(1)
+        assert d.kind is .Stream && d.status is .Finished && d.done == 1_000 && w.wrong == ""
+    }
+}
+
+priv fn World.offers(mut w: World, quality: str, quiet: bool) {
+    let offer = from_browser(S, "")
+    offer.links[0].quality = quality.clone()
+    w.send(.Offer { value: Offer { quiet, ..offer } })
+}
+
+test "the quality that was chosen last counts, however fast somebody is" {
+    let w = in_two()
+    w.offers("720p · 500 kbit/s", false)
+    w.rest()
+    w.offers("1080p · 900 kbit/s", false)
+    w.send(.AcceptDraft { start: .Later })
+    assert w.e.list.view(1) is .Some(i) && i.stream is .Some(j) && j.label == "1080p · 900 kbit/s" && w.wrong == ""
+}
+
+test "a quality that is gone is never replaced by another one without a word" {
+    let w = in_two()
+    w.offers("480p · 200 kbit/s", false)
+    w.rest()
+    let key: u32 = 0
+    if w.window.draft is .Some(d) {
+        key = d.items[0].key
+    }
+    // Neither all of them nor another look says which one is right.
+    for edit in [DraftEdit.ChooseAll(true), .LookAgain] {
+        w.send(.EditDraft(edit.clone()))
+        w.rest()
+        assert w.window.draft is .Some(d) && d.items[0].fault == .Some(quality_fault()) && !d.items[0].chosen
+    }
+    // Nor both, when the answer comes last.
+    w.send(.EditDraft(.LookAgain))
+    w.send(.EditDraft(.ChooseAll(true)))
+    w.rest()
+    assert w.window.draft is .Some(d) && d.items[0].fault == .Some(quality_fault()) && !d.items[0].chosen
+    w.send(.EditDraft(.Variant { key, variant: 1 }))
+    w.rest()
+    assert w.window.draft is .Some(d) && d.items[0].fault is .None && d.items[0].chosen && d.items[0].variant == 1 && w.wrong == ""
+}
+
+test "another quality of a stream is another download, and the same one is not" {
+    let w = in_two()
+    w.frozen = true
+    for quality in ["720p · 500 kbit/s", "720p · 500 kbit/s", "1080p · 900 kbit/s"] { w.offers(quality, true) }
+    assert w.window.order.len() == 2 && w.wrong == ""
+}
+
+test "the browser hears of the qualities behind a login after a new start, too" {
+    let w = in_two()
+    w.send(.SaveSite { value: Site { id: 0, host: "a.org", connections: 0, limit: 0, user_agent: "", user: "me", password: "word", has_password: true } })
+    w.rest()
+    w.quit()
+    w.open()
+    w.calls = []
+    w.send(.AskQualities { number: 5, link: from_browser(S, "").links[0].clone() })
+    assert !(w.calls.any { c => c.1 is .Text { .. } })
+    let asked: Vec<str> = []
+    for _ in 0..50u64 {
+        for c in w.calls { if c.1 is .Text { request, .. } { asked.push(request.password.clone()) } }
+        if !asked.is_empty() || !w.step() { break }
+    }
+    w.rest()
+    assert asked.any({ p => p == "word" }) && w.window.qualities.any({ q => q.0 == 5 && q.1.len() == 2 }) && w.wrong == ""
 }

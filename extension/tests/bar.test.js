@@ -9,10 +9,13 @@ const bar = await readFile(new URL("../bar.js", import.meta.url), "utf8");
 class HTMLElement {
 	style = { all: {}, setProperty: (name, value) => (this.style.all[name] = value) };
 	append() {}
+	replaceChildren(...all) {
+		this.rows = all;
+	}
 	remove() {}
 	setAttribute() {}
-	addEventListener(_, act) {
-		this.press = () => act({ isTrusted: true });
+	addEventListener(name, act) {
+		if (name === "click") this.press = () => act({ isTrusted: true });
 	}
 	matches = () => false;
 	querySelector = () => null;
@@ -27,7 +30,7 @@ class HTMLVideoElement extends HTMLElement {
 }
 
 /** A page with the bar in it: what it has asked the background, and what it has laid over the page. */
-function page({ root = new HTMLElement(), fullscreenElement = null, answers, clock = Date } = {}) {
+function page({ root = new HTMLElement(), fullscreenElement = null, answers, clock = Date, choices } = {}) {
 	const [asked, laid, made, listeners] = [[], [], [], {}];
 	const make = () => made[made.push(new HTMLElement()) - 1];
 	root.append = (one) => laid.push(one);
@@ -40,6 +43,7 @@ function page({ root = new HTMLElement(), fullscreenElement = null, answers, clo
 	const sendMessage = async (what) => {
 		asked.push(what);
 		await answers?.shift();
+		if (choices) return choices(what);
 		return [{ url: what.playing, name: "film.mp4", size: "" }];
 	};
 	runInNewContext(bar, {
@@ -60,8 +64,9 @@ function page({ root = new HTMLElement(), fullscreenElement = null, answers, clo
 		listeners.pointermove({ target: root, clientX: 9, clientY: 9 });
 		return settled();
 	};
-	const close = () => made.findLast(({ className }) => className === "close").press();
-	return { asked, laid, plays, points, close };
+	const own = (name) => made.findLast(({ className }) => className === name);
+	const close = () => own("close").press();
+	return { asked, laid, plays, points, close, own };
 }
 
 test("the bar comes with a video that plays, and reads from the left on every page", async () => {
@@ -114,4 +119,37 @@ test("a bar that somebody has closed is not brought back by a late answer", asyn
 	first();
 	await points();
 	assert.equal(laid.length, 1);
+});
+
+test("the bar shows the qualities of a stream, and sends the one that is chosen", async () => {
+	const url = "https://a.org/s.m3u8";
+	const run = async (found) => {
+		const choices = ({ look, take }) => (take ? "" : look ? found : [{ url, name: "s.m3u8", size: "", many: true }]);
+		const { asked, plays, own } = page({ choices });
+		await plays(new HTMLVideoElement());
+		await own("take").press();
+		return { asked, list: own("list") };
+	};
+	const { asked, list } = await run(["1080p", "720p"].map((quality) => ({ url, name: quality, quality })));
+	assert.deepEqual([list.hidden, list.rows.length, asked.length], [false, 2, 2]);
+	await list.rows[1].press();
+	assert.deepEqual([asked[2].take, asked[2].quality], [url, "720p"]);
+	// With nothing to choose from it goes as it is.
+	assert.equal((await run([])).asked[2].take, url);
+});
+
+test("nothing is sent when the bar was closed or the video has changed while it looked", async () => {
+	const url = "https://a.org/s.m3u8";
+	for (const change of [({ close }) => close(), (_, video) => (video.currentSrc = "https://a.org/next.mp4")]) {
+		let answer;
+		const choices = ({ look }) => (look ? new Promise((next) => (answer = next)) : [{ url, name: "s.m3u8", size: "", many: true }]);
+		const [own, video] = [page({ choices }), new HTMLVideoElement()];
+		await own.plays(video);
+		const pressed = own.own("take").press();
+		await new Promise((next) => setImmediate(next));
+		change(own, video);
+		answer([]);
+		await pressed;
+		assert.equal(own.asked.length, 2);
+	}
 });

@@ -2,6 +2,8 @@
 
 /** Long enough for a busy computer, and short enough for a person who waits. */
 const PATIENCE = 4000;
+/** The server of a stream is asked, too. BloodLust itself waits no longer than this. */
+const LONG_PATIENCE = 10000;
 
 /**
  * `away`: nobody is there. `late`: it does not answer in time. `unsure`: the same, and it may have
@@ -29,6 +31,11 @@ export class Door {
 		});
 	}
 
+	/** Those that a stream has, as `{ label, url }`, the best first. */
+	qualities(link) {
+		return this.#ask("POST", "/qualities", link, LONG_PATIENCE);
+	}
+
 	downloads() {
 		return this.#ask("GET", "/downloads");
 	}
@@ -48,7 +55,7 @@ export class Door {
 		return this.#ask("POST", "/show");
 	}
 
-	async #ask(method, path, body) {
+	async #ask(method, path, body, patience = PATIENCE) {
 		const headers = { Authorization: `Bearer ${this.key}` };
 		if (body) headers["Content-Type"] = "application/json";
 		let answer;
@@ -58,7 +65,7 @@ export class Door {
 				method,
 				headers,
 				body: body && JSON.stringify(body),
-				signal: AbortSignal.timeout(PATIENCE),
+				signal: AbortSignal.timeout(patience),
 				cache: "no-store",
 				credentials: "omit",
 			});

@@ -6,6 +6,8 @@
 	/** Smaller ones are previews and decoration. */
 	const SMALLEST = { width: 240, height: 135 };
 	const STAYS = 3000;
+	/** Whoever reads a list needs longer. */
+	const LIST_STAYS = 15000;
 	/** Between two questions about the same video, in case its stream is not known yet. */
 	const PAUSE = 1000;
 	const GAP = 12;
@@ -100,7 +102,7 @@
 		if (shown?.video === video) {
 			if (shown.src === src) {
 				meant = video;
-				hideAt = Date.now() + STAYS;
+				hideAt = Math.max(hideAt, Date.now() + STAYS);
 				return;
 			}
 			drop();
@@ -145,7 +147,7 @@
 		const { video, host, root } = bar;
 		const box = video.getBoundingClientRect();
 		const gone = !isSeen(video) || box.width === 0;
-		if (host.matches(":hover") || root.querySelector(":focus-visible")) hideAt = Date.now() + STAYS;
+		if (host.matches(":hover") || root.querySelector(":focus-visible")) hideAt = Math.max(hideAt, Date.now() + STAYS);
 		if (gone || Date.now() > hideAt) {
 			drop();
 			return;
@@ -158,6 +160,9 @@
 	}
 
 	function draw(video, choices) {
+		/** A stream may come in several qualities, and nobody has asked for them yet. */
+		const many = choices.some((one) => one.many);
+		let rows = choices;
 		const host = document.createElement("div");
 		// `all` leaves the direction as the page has it, and the words here are English.
 		for (const [name, value] of [["all", "initial"], ["direction", "ltr"], ["position", "fixed"], ["z-index", "2147483647"]]) {
@@ -176,39 +181,71 @@
 		const list = element("div", "list");
 		const fold = (away) => {
 			list.hidden = away;
-			if (choices.length > 1) take.setAttribute("aria-expanded", String(!away));
+			if (many || rows.length > 1) take.setAttribute("aria-expanded", String(!away));
+			if (!away) hideAt = Date.now() + LIST_STAYS;
 		};
 		fold(true);
 
 		// Only a person may press these, and not a script of the page.
 		const press = (button, act) => button.addEventListener("click", (event) => event.isTrusted && act());
-		const send = async ({ url }) => {
+		const send = async ({ url, quality }) => {
 			take.disabled = true;
 			fold(true);
-			const trouble = await ask({ playing: video.currentSrc, take: url });
+			const trouble = await ask({ playing: video.currentSrc, take: url, quality });
 			words.textContent = trouble === "" ? "Sent to BloodLust" : (trouble ?? "Reload the page and try again.");
 			size.hidden = true;
 			take.disabled = trouble === "";
 			hideAt = Date.now() + STAYS;
 		};
-		for (const one of choices) {
-			const row = element("button");
-			row.title = one.url;
-			row.append(element("span", "", one.name));
-			press(row, () => send(one));
-			list.append(row);
-		}
+		const fill = () => {
+			const made = rows.map((one) => {
+				const row = element("button");
+				row.title = one.url;
+				row.append(element("span", "", one.name));
+				press(row, () => send(one));
+				return row;
+			});
+			list.replaceChildren(...made);
+		};
+		fill();
+		let looked;
+		/** Asks once. It begins when the pointer comes near, so that the list is there sooner. */
+		const look = () => {
+			looked ??= ask({ playing: video.currentSrc, look: true }).then((found) => {
+				if (!found?.length) return;
+				rows = found;
+				fill();
+			});
+			return looked;
+		};
 		press(close, () => {
 			closed.set(video, video.currentSrc);
 			drop();
 		});
-		press(take, () => {
-			if (choices.length === 1) {
-				send(choices[0]);
+		press(take, async () => {
+			if (!list.hidden) {
+				fold(true);
 				return;
 			}
-			fold(!list.hidden);
+			if (many) {
+				const said = words.textContent;
+				words.textContent = "Looking for qualities";
+				take.disabled = true;
+				hideAt = Date.now() + LIST_STAYS;
+				await look();
+				// Somebody has closed it, or something else plays by now.
+				if (shown?.host !== host) return;
+				if (video.currentSrc !== shown.src) {
+					drop();
+					return;
+				}
+				words.textContent = said;
+				take.disabled = false;
+			}
+			if (rows.length === 1) send(rows[0]);
+			else fold(false);
 		});
+		if (many) take.addEventListener("pointerenter", look);
 
 		const line = element("div", "line");
 		line.append(take, close);

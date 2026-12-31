@@ -10,7 +10,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 use bloodlust_host::door::{Claim, Client, Door, Knock, claim, fresh_key};
-use bloodlust_link::protocol::{Download, Header, Link, Offer, Status, Via};
+use bloodlust_link::protocol::{Download, Header, Link, Offer, Quality, Status, Via};
 
 const KEY: &str = "0123456789abcdef";
 
@@ -273,6 +273,40 @@ fn all_links_of_a_page_fit_through_with_their_cookies() {
     assert!(
         matches!(hears.recv().unwrap(), Knock::Offer { offer, .. } if offer.links.len() == 2000)
     );
+}
+
+#[test]
+fn a_browser_with_the_key_hears_which_qualities_a_stream_has() {
+    let folder = Folder::new("qualities");
+    let (door, hears) = door(&folder);
+    let port = browser(&door);
+    let key = format!("Authorization: Bearer {KEY}\r\n");
+    let link = Link {
+        url: "https://example.org/s.m3u8".into(),
+        ..Link::default()
+    };
+    let body = serde_json::to_string(&link).unwrap();
+    assert_eq!(call(port, "POST /qualities", "", &body).0, 401);
+    let ask = || {
+        let (key, body) = (key.clone(), body.clone());
+        std::thread::spawn(move || call(port, "POST /qualities", &key, &body))
+    };
+    let asks = ask();
+    let Knock::Qualities(heard, answer) = hears.recv().unwrap() else {
+        panic!("not a question");
+    };
+    assert_eq!(heard, link);
+    answer.send(vec![Quality {
+        label: "720p".into(),
+        url: "https://example.org/2.m3u8".into(),
+    }]);
+    let (status, answer) = asks.join().unwrap();
+    assert_eq!(status, 200);
+    assert!(answer.ends_with(r#"[{"label":"720p","url":"https://example.org/2.m3u8"}]"#));
+    // Without the core there is nobody who could tell.
+    let asks = ask();
+    drop(hears.recv().unwrap());
+    assert_eq!(asks.join().unwrap().0, 503);
 }
 
 #[test]

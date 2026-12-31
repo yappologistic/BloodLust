@@ -66,6 +66,7 @@ pub struct Seen {
     queues: Vec<Queue> = []
     settings: Vec<Settings> = []
     draft: Option<Draft> = .None
+    qualities: Vec<(u64, Vec<Quality>)> = []
     notices: Vec<Notice> = []
     omens: Vec<Omen> = []
     countdown: Option<Countdown> = .None
@@ -318,6 +319,7 @@ pub fn World.hear(mut w: World, move event: Event) {
         .Settings { value } => w.window.settings = [move value]
         .Draft(d) => w.window.draft = move d
         .Notice { value } => w.window.notices.push(move value)
+        .Qualities { number, all } => w.window.qualities.push((number, move all))
         .Omen(o) => w.window.omens.push(move o)
         .Countdown(c) => w.window.countdown = move c
         .Pulse { value } => w.window.pulse = .Some(move value)

@@ -33,6 +33,7 @@ priv fn Found.over(move f: Found, old: Found) -> Found {
     if f.link.name.trim().is_empty() { f.link.name = old.link.name.clone() }
     if f.link.page.is_empty() { f.link.page = old.link.page.clone() }
     if f.link.headers.is_empty() { f.link.headers = old.link.headers.clone() }
+    if f.link.quality.is_empty() { f.link.quality = old.link.quality.clone() }
     f
 }
 
@@ -51,6 +52,8 @@ priv struct Candidate {
     turn: u32 = 0
     answer: Option<Answer> = .None
     qualities: Vec<Variant> = []
+    /// The quality that came with the link, until it is found or a person takes another one.
+    wanted: str = ""
     /// The file that has its place now.
     there: Option<Sight> = .None
 }
@@ -149,7 +152,7 @@ priv fn Engine.add_found(mut e: Engine, mut d: DraftState, i: u64, files: Vec<Fo
         }
         let headers = [h.clone() for h in from.link.headers if goes_along(h.name, page, url)]
         lines.push(url.clone())
-        d.known.insert(url.clone(), Found { address, link: Link { url, name: "", page: file.page.clone(), headers } })
+        d.known.insert(url.clone(), Found { address, link: Link { url, name: "", page: file.page.clone(), headers, quality: "" } })
     }
     if open > 0 {
         let words = if open == 1 { "1 file was" } else { "$open files were" }
@@ -190,6 +193,14 @@ priv fn Engine.refill(mut e: Engine, mut d: DraftState) {
 priv fn Candidate.learn(mut c: Candidate, more: Found) {
     let found = more.clone().over(c.found)
     if found == c.found { return }
+    if found.link.quality != c.found.link.quality {
+        // What was chosen before does not count, whoever is faster now.
+        c.wanted = found.link.quality.clone()
+        c.qualities = []
+        c.item.variants = []
+        c.item.variant = 0
+        c.item.kind = .Stream
+    }
     c.found = found
     c.turn += 1
     if !c.named && !c.found.link.name.trim().is_empty() {
@@ -201,14 +212,16 @@ priv fn Candidate.learn(mut c: Candidate, more: Found) {
 
 priv fn Engine.candidate(mut e: Engine, move a: Address, d: DraftState) -> Candidate {
     e.last_key += 1
-    let link = if d.known.get_view(a.url) is .Some(f) { f.link.clone() } else { Link { url: a.url.clone(), name: "", page: "", headers: [] } }
-    let stream = is_playlist("", a.url)
+    let link = if d.known.get_view(a.url) is .Some(f) { f.link.clone() } else { Link { url: a.url.clone(), name: "", page: "", headers: [], quality: "" } }
+    // Nothing else has a quality.
+    let stream = !link.quality.is_empty() || is_playlist("", a.url)
     let name = file_name(NameHints { given: link.name.clone(), url: a.url.clone() })
     let item = DraftItem {
         key: e.last_key, url: a.url.clone(), name: if stream { stream_name(name) } else { name }, folder: "", kind: if stream { .Stream } else { .File },
         category: .None, chosen: true, looking: true, size: .None, resumable: .None, fault: .None, twin: .None, taken: false, variants: [], variant: 0,
     }
-    Candidate { item, found: Found { address: move a, link } }
+    let wanted = link.quality.clone()
+    Candidate { item, found: Found { address: move a, link }, wanted }
 }
 
 /// Works out where each item goes, and who has its place already.
@@ -283,8 +296,13 @@ pub fn Engine.edit_draft(mut e: Engine, move edit: DraftEdit) {
             e.refill(mut d)
             d.look_at = e.now.ns + TYPING
         }
-        .Choose { key, on } => for c in mut d.items { if c.item.key == key { c.choose(on) } }
-        .ChooseAll(on) => for c in mut d.items { c.choose(on) }
+        .Choose { key, on } => for c in mut d.items {
+            if c.item.key != key { continue }
+            c.choose(on)
+            if on { c.settle_quality() }
+        }
+        // One whose quality is gone needs a look of its own.
+        .ChooseAll(on) => for c in mut d.items { if !on || c.item.fault != .Some(quality_fault()) { c.choose(on) } }
         .Name { key, name } => {
             for c in mut d.items {
                 if c.item.key != key { continue }
@@ -294,7 +312,10 @@ pub fn Engine.edit_draft(mut e: Engine, move edit: DraftEdit) {
             e.refit(mut d)
         }
         .Variant { key, variant } => for c in mut d.items {
-            if c.item.key == key && variant.to_u64() < c.item.variants.len() { c.item.variant = variant }
+            if c.item.key != key || variant.to_u64() >= c.item.variants.len() { continue }
+            c.item.variant = variant
+            c.settle_quality()
+            c.wanted = ""
         }
         .Folder(folder) => {
             d.folder = if folder is .Some(f) && !f.trim().is_empty() { .Some(f.trim().clone()) } else { .None }
@@ -329,6 +350,14 @@ pub fn Engine.edit_draft(mut e: Engine, move edit: DraftEdit) {
 priv fn Candidate.choose(mut c: Candidate, on: bool) {
     c.item.chosen = on
     c.decided = true
+}
+
+/// The one that is shown is right for the person, whatever came with the link.
+priv fn Candidate.settle_quality(mut c: Candidate) {
+    if c.item.fault != .Some(quality_fault()) { return }
+    c.item.fault = .None
+    c.item.chosen = true
+    c.wanted = ""
 }
 
 priv fn Candidate.look_again(mut c: Candidate) {
@@ -428,6 +457,31 @@ pub fn Engine.draft_answered(mut e: Engine, key: u32, turn: u32, move reply: Hos
     e.draft = .Some(move d)
 }
 
+/// The browser lets a person choose before it sends the link.
+pub fn Engine.ask_link(mut e: Engine, number: u64, link: Link) {
+    let .Some(a) = read_address(link.url) else { return e.say(.Qualities { number, all: [] }) }
+    if e.site_secret_wanted(a.url) is .Some(name) {
+        e.locked_links.push((number, link.clone()))
+        return e.recall(name)
+    }
+    let request = e.request(a.url, link.headers, link.page, a.user, a.password)
+    e.ask(.Qualities { number }, .Text { request, limit: QUALITIES_LIMIT })
+}
+
+/// The keyring has answered.
+pub fn Engine.links_unlocked(mut e: Engine) {
+    for (number, link) in std.mem.take(mut e.locked_links) { e.ask_link(number, link) }
+}
+
+pub fn Engine.qualities_answered(mut e: Engine, number: u64, move reply: HostReply) {
+    let all: Vec<Quality> = []
+    if reply is .Text { answer, body } {
+        let read = try read_playlist(body, answer.url)
+        if read is .Ok(.Variants(found)) { all = [Quality { label: v.label.clone(), url: v.url.clone() } for v in found] }
+    }
+    e.say(.Qualities { number, all })
+}
+
 /// Nothing more has to be asked. A fault that stays takes it out of the choice, unless a person
 /// wants it all the same.
 priv fn Candidate.is_known(mut c: Candidate, move fault: Option<Fault>, hope: bool) {
@@ -466,7 +520,18 @@ priv fn Candidate.read_qualities(mut c: Candidate, move read: Result<Playlist, N
         .Ok(.Variants(all)) => {
             c.item.variants = [v.label.clone() for v in all]
             c.qualities = move all
+            if c.item.variants.find_index({ l => l == c.wanted }) is .Some(i) {
+                c.item.variant = i.to_u32()
+                // After that a person decides here.
+                c.wanted = ""
+            }
             if c.item.variant.to_u64() >= c.qualities.len() { c.item.variant = 0 }
+            if !c.wanted.is_empty() {
+                c.is_known(.Some(quality_fault()), false)
+                // Also when it was chosen with all others in the meantime.
+                c.item.chosen = false
+                return
+            }
         }
         .Ok(.Pieces(p)) => if !c.named && c.item.name.ends_with(".ts") {
             c.item.name = "${c.item.name[0..c.item.name.len() - 3]}.${p.ending}"
@@ -517,12 +582,18 @@ priv fn Engine.take_in_quietly(mut e: Engine, move d: DraftState, start: Start) 
     let alone = d.is_one()
     for i in 0..d.items.len() {
         let open = d.items[i].item.twin is .Some(t) && e.list.view(t) is .Some(old) && old.view.url == d.items[i].item.url && !(old.view.status is .Finished)
+            && d.items[i].is_quality_of(old)
         if e.take_in(d, i, if open { .Refresh } else { .Number }, start, alone) is .Some(id) { new.push(id) }
     }
     if new.is_empty() { return e.notice(.Info, "It is already in the list.", d.left_out, .None) }
     if new.len() > 1 { return e.notice(.Good, "${new.len()} downloads were added.", d.left_out, .None) }
     let name = if e.list.view(new[0]) is .Some(item) { item.view.name.clone() } else { "" }
     e.notice(.Good, "\"$name\" was added.", "", .Show { id: new[0] })
+}
+
+/// Another quality of a stream is another file.
+priv fn Candidate.is_quality_of(c: Candidate, item: Item) -> bool {
+    c.wanted.is_empty() || (item.stream is .Some(j) && j.label == c.wanted)
 }
 
 /// Whether one link is chosen, and no other.
@@ -544,7 +615,9 @@ priv fn Engine.take_in(mut e: Engine, d: DraftState, i: u64, how: Duplicates, st
     if !password.is_empty() { e.keep_secret(download_secret(id), password) }
     let answer = c.answer
     let known = answer is .Some(_)
-    let stream: Option<Joined> = if c.qualities.is_empty() { .None } else {
+    let stream: Option<Joined> = if !c.wanted.is_empty() {
+        .Some(Joined { list: "", label: c.wanted.clone(), pieces: 0, length: 0, whole: 0 })
+    } else if c.qualities.is_empty() { .None } else {
         let v: view Variant = c.qualities[c.item.variant.to_u64()]
         .Some(Joined { list: v.url.clone(), label: v.label.clone(), pieces: 0, length: 0, whole: 0 })
     }

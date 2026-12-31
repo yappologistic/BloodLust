@@ -272,11 +272,11 @@ test("the bar over a video offers what plays there, and sends it", async () => {
 		return { answer, sent: heard.flatMap(({ body }) => body.offer.links.map(({ url, name, page }) => [url, name, page])) };
 	};
 	const blob = "blob:https://a.org/1";
-	assert.deepEqual((await run({ playing: film.url })).answer, [{ url: film.url, name: "film.mp4", size: "48.0 MB" }]);
-	assert.deepEqual((await run({ playing: blob })).answer, [{ url: stream.url, name: "master.m3u8", size: "" }]);
+	assert.deepEqual((await run({ playing: film.url })).answer, [{ url: film.url, name: "film.mp4", size: "48.0 MB", many: false }]);
+	assert.deepEqual((await run({ playing: blob })).answer, [{ url: stream.url, name: "master.m3u8", size: "", many: true }]);
 	// Two films may differ only after the question mark, and one may come from elsewhere.
 	const other = "https://cdn.org/film.mp4?t=2";
-	assert.deepEqual((await run({ playing: other })).answer, [{ url: other, name: "film.mp4", size: "" }]);
+	assert.deepEqual((await run({ playing: other })).answer, [{ url: other, name: "film.mp4", size: "", many: false }]);
 	for (const settings of [{ bar: false }, { key: "" }, { spared: ["a.org"] }, { spared: ["player.org"] }]) {
 		assert.deepEqual((await run({ playing: film.url }, { settings })).answer, []);
 	}
@@ -294,4 +294,42 @@ test("the bar over a video offers what plays there, and sends it", async () => {
 	const gone = await run({ playing: blob, take: "https://cdn.org/else.mp4" });
 	assert.deepEqual(gone, { answer: "The page plays something else by now.", sent: [] });
 	assert.equal((await run({ playing: film.url, take: film.url }, { status: 401 })).answer, "BloodLust does not know this browser. Enter the key from its settings.");
+});
+
+test("the bar lists each stream in all of its qualities, and none is lost", async () => {
+	const sender = { tab: { id: 2, url: "https://a.org/watch", title: "The crypt" }, url: "https://a.org/watch" };
+	const stream = (name) => ({ url: `https://cdn.org/${name}?t=1`, kind: "stream", size: null, name });
+	const qualities = { one: ["1080p", "720p"], two: ["1080p"] };
+	const run = async (names, message, answers = true) => {
+		const api = browser({ settings: { bar: true } });
+		api.storage.session.kept["found:2"] = names.map((name) => (typeof name === "string" ? stream(name) : name));
+		const offers = [];
+		const fetch = async (url, { body }) => {
+			const asked = JSON.parse(body);
+			if (url.endsWith("/offer")) {
+				offers.push(...asked.offer.links);
+				return new Response(null, { status: 204 });
+			}
+			const name = new URL(asked.url).pathname.slice(1, -".m3u8".length);
+			return answers ? Response.json((qualities[name] ?? []).map((label) => ({ label, url: `https://cdn.org/${name}-${label}.m3u8?t=1` }))) : new Response("", { status: 404 });
+		};
+		start(api, fetch);
+		const answer = await new Promise((next) => api.runtime.onMessage.fire({ playing: "blob:https://a.org/1", ...message }, sender, next));
+		return { offers, names: Array.isArray(answer) && answer.map(({ name, quality }) => [name, quality]) };
+	};
+	const look = { look: true };
+	// The player has loaded one of them after the list of all.
+	assert.deepEqual((await run(["one.m3u8", "one-720p.m3u8"], look)).names, [["1080p", "1080p"], ["720p", "720p"]]);
+	assert.deepEqual((await run(["one.m3u8", "two.m3u8", "plain.m3u8"], look)).names, [
+		["1080p, one.m3u8", "1080p"],
+		["720p, one.m3u8", "720p"],
+		["1080p, two.m3u8", "1080p"],
+		["plain.m3u8", ""],
+	]);
+	// Another film from the same address, and not one of the qualities.
+	const other = { ...stream("one-720p.m3u8"), url: "https://cdn.org/one-720p.m3u8?film=2" };
+	assert.equal((await run(["one.m3u8", other], look)).names.length, 3);
+	assert.deepEqual((await run(["one.m3u8"], look, false)).names, [["one.m3u8", ""]]);
+	const { offers } = await run(["one.m3u8"], { take: stream("one.m3u8").url, quality: "720p" });
+	assert.deepEqual(offers.map(({ url, name, quality }) => [url, name, quality]), [["https://cdn.org/one.m3u8?t=1", "The crypt", "720p"]]);
 });

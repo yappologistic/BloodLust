@@ -191,6 +191,11 @@ impl Way {
             }
             ("GET", "/downloads") => return self.downloads().await,
             ("GET", "/queues") if !self.browser => return json(&self.ask(Knock::Queues).await?),
+            ("POST", "/qualities") if self.browser => {
+                let link = parse(&call.body)?;
+                let all = self.ask(|answer| Knock::Qualities(link, answer)).await?;
+                return json(&all);
+            }
             ("POST", "/offer") => {
                 let Offered { mut offer, queue } = parse(&call.body)?;
                 offer.via = if self.browser {

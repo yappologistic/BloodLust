@@ -36,6 +36,8 @@ pub enum Msg {
     /// Put the files that were found on the page at the item `key` into the draft. Those of its own
     /// host are asked for with the same login and headers.
     OfferFound { key: u32, files: Vec<FoundFile> }
+    /// Which qualities the stream behind a link has. Answered with `Qualities` under this number.
+    AskQualities { number: u64, link: Link }
 
     /// Start or go on, also after a failure.
     Resume { ids: Vec<u64> }
@@ -175,6 +177,17 @@ pub struct Link {
     pub page: str
     /// Sent with every request for it: cookies, for example.
     pub headers: Vec<Header>
+    /// The quality that was chosen for a stream, as in `Quality.label`, or empty.
+    pub quality: str
+}
+
+/// One that a stream can be loaded in.
+@derive(std.Json, std.Eq, std.Show)
+@std.Json(rename_all: "camelCase")
+pub struct Quality {
+    pub label: str
+    /// The address of its own list.
+    pub url: str
 }
 
 @derive(std.Json, std.Eq, std.Show)
@@ -278,6 +291,8 @@ pub enum Event {
     }
     /// What is about to be added, or nothing.
     Draft(Option<Draft>)
+    /// The answer to `AskQualities`, the best first. Empty when there is no choice, or nobody can tell.
+    Qualities { number: u64, all: Vec<Quality> }
     Queues(Vec<Queue>)
     Categories(Vec<Category>)
     Sites(Vec<Site>)

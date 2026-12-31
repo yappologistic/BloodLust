@@ -89,6 +89,8 @@ pub struct Engine {
     pub last_call: u64 = 0
     /// Passwords that the keyring gave us, by name.
     pub secrets: Map<str, str> = Map.new()
+    /// Questions of the browser that wait for one of them.
+    pub locked_links: Vec<(u64, Link)> = []
     pub luck: u64 = 0
 
     pub runs: Vec<Run> = []
@@ -237,6 +239,7 @@ priv fn Engine.obey(mut e: Engine, move m: Msg) {
             e.ask(.Inside, .FindFiles { number, request, deep, endings })
         }
         .OfferFound { key, files } => e.offer_found(key, files)
+        .AskQualities { number, link } => e.ask_link(number, link)
         .Resume { ids } => {
             for id in ids { e.resume(id) }
             e.tell_quota()

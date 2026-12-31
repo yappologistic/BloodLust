@@ -44,8 +44,8 @@ treat it like a password.
 - **Adds to the menu** of the right mouse button: a link, a picture, a video, the links you have
   selected, or all links on the page.
 - **Lays a bar over a video** that plays, once you turn that on in the settings of the extension. A
-  click on it downloads the video. When the page has loaded several streams, you choose one. The bar
-  can be closed for a video.
+  click on it downloads the video. When the page has loaded several streams, or one in several
+  qualities, you choose one. The bar can be closed for a video.
 - **Lists video, music and streams** that the page has loaded, behind its button. There you also see
   what is running, and can pause it.
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+The extension:
+
+- The bar over a video lists the qualities of a stream, and BloodLust loads the one that you choose.
+
 ## 1.1.0 (2026-12-31)
 
 Downloads:

@@ -28,6 +28,7 @@ pub fn read_msg(line: str) -> Option<Msg> {
         "acceptDraft" => .AcceptDraft(read_start(n)?)
         "findFiles" => .FindFiles { number: whole_at(n, "number")?, key: small_at(n, "key")?, deep: bool_at(n, "deep")? }
         "offerFound" => .OfferFound { key: small_at(n, "key")?, files: read_list(n.get("files")?, { x => read_found(x) })? }
+        "askQualities" => .AskQualities { number: whole_at(n, "number")?, link: read_link(n.get("link")?)? }
         "lookInside" => .LookInside { number: whole_at(n, "number")?, key: small_at(n, "key")? }
         "resume" => .Resume(ids_at(n)?)
         "pause" => .Pause(ids_at(n)?)
@@ -202,6 +203,7 @@ priv fn read_link(n: std.json.DocNode) -> Option<Link> {
         name: str_at(n, "name")?,
         page: str_at(n, "page")?,
         headers: read_list(n.get("headers")?, { x => read_header(x) })?,
+        quality: str_at(n, "quality") ?? "",
     })
 }
 

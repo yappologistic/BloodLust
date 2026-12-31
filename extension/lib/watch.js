@@ -12,6 +12,8 @@ import { size } from "./words.js";
 /** A click with the key held is for a download that begins this soon. */
 const HELD_FOR = 5000;
 const MOST_POSTED = 50;
+/** Streams of one page that are asked for their qualities. */
+const MOST_ASKED = 4;
 const EVERYWHERE = ["http://*/*", "https://*/*"];
 const NOWHERE = "The page keeps this in its own memory. What it has loaded is behind the button of BloodLust in the browser.";
 const PICTURE = "The page keeps this picture in its own memory, where BloodLust cannot reach it.";
@@ -38,7 +40,7 @@ export function start(api, fetch = undefined) {
 	api.runtime.onMessage.addListener((message, sender, answer) => {
 		if (message?.held) heldUntil = Date.now() + HELD_FOR;
 		if (typeof message?.playing !== "string") return undefined;
-		const words = message.take ? takeForBar(message, sender) : showInBar(message, sender);
+		const words = message.take ? takeForBar(message, sender) : message.look ? lookForBar(message, sender) : showInBar(message, sender);
 		words.then(answer, () => answer());
 		// The answer comes later.
 		return true;
@@ -97,19 +99,40 @@ export function start(api, fetch = undefined) {
 	};
 	const showInBar = async (message, sender) => {
 		const list = await played(message, sender);
-		return list.map((one) => ({ url: one.url, name: one.name, size: one.size === null ? "" : size(one.size) }));
+		return list.map((one) => ({ url: one.url, name: one.name, size: one.size === null ? "" : size(one.size), many: one.kind === "stream" }));
 	};
+	/** The streams that play, each in all of its qualities, as `{ url, name, quality }`. */
+	const lookForBar = async (message, sender) => {
+		const door = new Door(await load(api), fetch);
+		const list = await played(message, sender);
+		const all = await Promise.all(
+			list.map(async (one, at) => {
+				if (one.kind !== "stream" || at >= MOST_ASKED) return { one, qualities: [] };
+				const [link] = await linksOf(one, sender);
+				// An older BloodLust knows no answer, and then the stream is there as it is.
+				return { one, qualities: (await door.qualities(link).catch(() => [])) ?? [] };
+			}),
+		);
+		// A player loads the list of all qualities, and after that the one it plays. Two films may differ in
+		// what comes after the question mark.
+		const inside = new Set(all.flatMap(({ qualities }) => qualities.map(({ url }) => url)));
+		const whole = all.filter(({ one, qualities }) => qualities.length > 0 || !inside.has(one.url));
+		return whole.flatMap(({ one: { url, name }, qualities }) => {
+			if (qualities.length === 0) return [{ url, name, quality: "" }];
+			return qualities.map(({ label }) => ({ url, name: whole.length === 1 ? label : `${label}, ${name}`, quality: label }));
+		});
+	};
+	const linksOf = async (one, sender) =>
+		withSecrets(api, [wish(one, sender.tab.title)], { page: sender.url, storeId: await storeOf(api, sender.tab) });
 	/** Empty when BloodLust has it, or the words for why not. */
 	const takeForBar = async (message, sender) => {
 		// A stream may have been renewed meanwhile. Two films may differ in just that part.
 		const isIt = ({ url, kind }) => url === message.take || (kind === "stream" && bare(url) === bare(message.take));
 		const one = (await played(message, sender)).find(isIt);
 		if (!one) return "The page plays something else by now.";
-		const links = await withSecrets(api, [wish(one, sender.tab.title)], {
-			page: sender.url,
-			storeId: await storeOf(api, sender.tab),
-		});
-		const trouble = await offer(await load(api), links);
+		const [link] = await linksOf(one, sender);
+		const quality = one.kind === "stream" && typeof message.quality === "string" ? message.quality : "";
+		const trouble = await offer(await load(api), [{ ...link, quality }]);
 		if (trouble) await mark(api, trouble);
 		return trouble ?? "";
 	};

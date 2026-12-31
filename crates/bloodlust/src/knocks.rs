@@ -55,6 +55,15 @@ impl State {
                 let names = self.core.queues.iter().map(|own| own.name.clone());
                 answer.send(names.collect());
             }
+            Knock::Qualities(link, answer) => {
+                // Without the core nobody can tell, and the browser hears so when this is dropped.
+                if self.dead.is_none() {
+                    self.questions += 1;
+                    self.asked.insert(self.questions, answer);
+                    let number = self.questions;
+                    self.send(Msg::AskQualities { number, link });
+                }
+            }
             Knock::Downloads(answer) => {
                 let all = self
                     .core
@@ -83,7 +92,10 @@ impl State {
     }
 }
 
-/// Whether the core has to do something about it. The others can be answered without it.
+/// Whether the core has to do something about it that a person waits to see.
 fn is_for_core(knock: &Knock) -> bool {
-    !matches!(knock, Knock::Show | Knock::Downloads(_) | Knock::Queues(_))
+    !matches!(
+        knock,
+        Knock::Show | Knock::Downloads(_) | Knock::Queues(_) | Knock::Qualities(..)
+    )
 }

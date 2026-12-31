@@ -31,7 +31,7 @@ priv fn World.asked_until_rest(mut w: World) -> Vec<Request> {
 /// A link with a cookie and a key for its own host, as an extension sends it.
 pub fn with_cookie(url: str) -> Offer {
     let headers: Vec<Header> = [Header { name: "Cookie", value: "only $url" }, Header { name: "X-Api-Key", value: "only $url" }, Header { name: "Accept-Language", value: "ro" }]
-    Offer { via: .Browser, text: "", links: [Link { url: url.clone(), name: "", page: "https://a.org/page?t=1", headers }], ..one_link("") }
+    Offer { via: .Browser, text: "", links: [Link { url: url.clone(), name: "", page: "https://a.org/page?t=1", headers, quality: "" }], ..one_link("") }
 }
 
 @derive(std.Json)

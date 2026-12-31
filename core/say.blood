@@ -14,7 +14,7 @@ pub fn write_event(event: Event, mut line: std.bytes.Bytes) {
         .Countdown(last) => put(mut line, "countdown", last)
         .Vein(order) => put(mut line, "vein", order)
         .Ready { .. } | .Downloads { .. } | .Pulse { .. } | .Detail { .. } | .Settings { .. } | .Notice { .. }
-            | .Update { .. } | .Host { .. } => line.push_str(std.json.encode(event))
+            | .Update { .. } | .Host { .. } | .Qualities { .. } => line.push_str(std.json.encode(event))
     }
     line.push_byte('\n')
 }

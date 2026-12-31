@@ -102,6 +102,7 @@ pub enum Ask {
     DraftSpace { folder: str }
     /// The window has it already.
     Inside
+    Qualities { number: u64 }
     Update
     Trash { path: str }
     Keep
@@ -118,6 +119,7 @@ pub fn Engine.answered(mut e: Engine, id: u64, move reply: HostReply) {
         .DraftLook { key, turn } | .DraftList { key, turn } => e.draft_answered(key, turn, move reply)
         .DraftSpace { folder } => e.draft_space(folder, move reply)
         .Inside => {}
+        .Qualities { number } => e.qualities_answered(number, move reply)
         .Update => e.update_answered(move reply)
         .Trash { path } => e.trashed(path, move reply)
         .Keep => if reply is .Failed(_) {

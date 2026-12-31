@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bloodlust_link::protocol::{Download, Id, Offer};
+use bloodlust_link::protocol::{Download, Id, Link, Offer, Quality};
 use serde::{Deserialize, Serialize};
 use tokio::runtime::{Builder, Runtime};
 use tokio::sync::oneshot;
@@ -49,6 +49,8 @@ pub enum Knock {
     Downloads(Answer<Vec<Download>>),
     /// Their names. Only our own program asks for them.
     Queues(Answer<Vec<String>>),
+    /// Which ones a stream has, so that a person can choose in the browser.
+    Qualities(Link, Answer<Vec<Quality>>),
 }
 
 /// Somebody waits for this.

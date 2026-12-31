@@ -1,14 +1,15 @@
 //! What the window knows, and what happens when a person or the core changes it.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bloodlust_art::{Around, Hand, Look};
-use bloodlust_host::door::Knock;
+use bloodlust_host::door::{Answer, Knock};
 use bloodlust_link::State as Core;
-use bloodlust_link::protocol::{Download, Event, Id, Msg, Omen, Pulse, Settings};
+use bloodlust_link::protocol::{Download, Event, Id, Msg, Omen, Pulse, Quality, Settings};
 use rune::{QuitReason, QuitResponse, TextEdit, Tx};
 
 use crate::args;
@@ -100,6 +101,9 @@ pub(crate) struct State {
     told: Told<Settings>,
     /// Those at the door while the core has not said yet what there is.
     pub(crate) knocks: Vec<Knock>,
+    /// Browsers that wait for the qualities of a stream, by the number of the question.
+    pub(crate) asked: HashMap<u64, Answer<Vec<Quality>>>,
+    pub(crate) questions: u64,
     /// The program is about to end.
     pub(crate) ending: bool,
     /// The core stopped.
@@ -166,6 +170,8 @@ impl State {
             bridge: None,
             told: Told::default(),
             knocks: Vec::new(),
+            asked: HashMap::new(),
+            questions: 0,
             ending: false,
             dead: None,
             over: None,
@@ -495,6 +501,7 @@ impl State {
     pub(crate) fn stopped(&mut self, dead: Dead) {
         self.dead = Some(dead);
         self.keyring = Keyring::default();
+        self.asked.clear();
         self.apply(Event::Pulse(Pulse::default()));
         self.apply(Event::Countdown(None));
     }
@@ -554,6 +561,12 @@ impl State {
                 let quiet = self.core.detail.as_ref().is_some_and(same);
                 self.core.apply(Event::Detail(detail));
                 !quiet
+            }
+            Event::Qualities { number, all } => {
+                if let Some(answer) = self.asked.remove(&number) {
+                    answer.send(all);
+                }
+                false
             }
             Event::Omen(Omen::Finished { id, name }) => {
                 let file = self.finished_after_all(id, &name);

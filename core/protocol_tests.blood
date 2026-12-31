@@ -50,7 +50,7 @@ test "every message is read as what it says" {
             names.insert(line_name(line))
         }
         // One of each: adding a message without a line here is a mistake.
-        assert names.len() == 40
+        assert names.len() == 41
     }
 }
 
@@ -81,7 +81,7 @@ test "every event is written as the window reads it" {
             assert out.to_str()? == "$line\n"
             names.insert(line_name(line))
         }
-        assert names.len() == 16
+        assert names.len() == 17
     }
 }
 
