@@ -8,6 +8,12 @@ const MOST = 2000;
 /** No browser loads these by itself any more. */
 const isFtp = (url) => URL.canParse(url ?? "") && new URL(url).protocol === "ftp:";
 
+/** What belongs to one question alone, or is said in another place. */
+const OWN = /^(host|connection|keep-alive|te|transfer-encoding|upgrade.*|expect|accept-encoding|content-.*|range|if-.*|cache-control|pragma|priority|dnt|sec-.*|proxy-.*)$/;
+
+/** Of the headers that the browser has sent for a file those that get the same answer again. */
+export const worthKeeping = (headers = []) => headers.filter(({ name, value }) => value && !OWN.test(name.toLowerCase())).map(({ name, value }) => ({ name, value }));
+
 /** Of `{ url, name }` those that BloodLust can load, each once, and how many were `left` out. */
 export function usable(wishes) {
 	const known = new Map();
@@ -17,10 +23,16 @@ export function usable(wishes) {
 
 /**
  * `wishes` are `{ url, name }`, `page` is where they were found. Cookies are asked for each link by
- * itself, so that a link never carries those of another site.
+ * itself, so that a link never carries those of another site. `sent` is what the browser has sent for
+ * the same address, and then the server hears that once more.
  */
 export async function withSecrets(api, wishes, { page = "", storeId, agent = globalThis.navigator.userAgent }) {
-	return Promise.all(wishes.map(({ url, name = "" }) => link(api, { url, name, page, storeId, agent })));
+	return Promise.all(wishes.map(({ url, name = "", sent }) => (sent ? again({ url, name, sent }) : link(api, { url, name, page, storeId, agent }))));
+}
+
+function again({ url, name, sent }) {
+	const isPage = (header) => header.name.toLowerCase() === "referer";
+	return { url, name, page: sent.find(isPage)?.value ?? "", headers: sent.filter((header) => !isPage(header)) };
 }
 
 async function link(api, { url, name, page, storeId, agent }) {

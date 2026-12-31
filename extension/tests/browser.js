@@ -65,6 +65,6 @@ export function browser({ settings = {}, cookies = {}, chromium = true, page = [
 		storage: { local: area({ key: "k".repeat(32), ...settings }), session: area({}) },
 		tabs: { onRemoved: event() },
 		webNavigation: { onCommitted: event() },
-		webRequest: { onBeforeRequest: event(), onResponseStarted: event() },
+		webRequest: { onBeforeRequest: event(), onSendHeaders: event(), onResponseStarted: event() },
 	};
 }

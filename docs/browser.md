@@ -46,7 +46,8 @@ treat it like a password.
 - **Lays a bar over a video** that plays, once you turn that on in the settings of the extension. A
   click on it downloads the video. When the page has loaded several streams, you choose one. The bar
   can be closed for a video.
-- **Lists video, music and streams** that the page has loaded, behind its button. There you also see
+- **Lists video, music and streams** that the page has loaded, behind its button. BloodLust asks for
+  them with the same headers as the browser did. There you also see
   what is running, and can pause it.
 
 BloodLust asks about each link in its window. With *Ask in a small window* in its settings, under

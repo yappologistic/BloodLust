@@ -50,8 +50,11 @@ export function behind(list, src) {
 	return [known ?? { url: src, kind: isPlaylist(src) ? "stream" : "video", size: null, name: fileName(new URL(src).pathname) }];
 }
 
+/** Whether it is what had this address. A stream may have been renewed since. Two films may differ in just that part. */
+export const isAt = ({ url, kind }, address) => url === address || (kind === "stream" && bare(url) === bare(address));
+
 /** The title of the page says more than `master.m3u8`. */
-export const wish = ({ url, kind, name }, title) => ({ url, name: kind === "stream" ? title : name });
+export const wish = ({ url, kind, name, sent }, title) => ({ url, name: kind === "stream" ? title : name, sent });
 
 /**
  * The list with one more, or the same list when nothing is new. Addresses that only differ after
@@ -59,7 +62,15 @@ export const wish = ({ url, kind, name }, title) => ({ url, name: kind === "stre
  */
 export function withFound(list, one) {
 	const at = list.findIndex((other) => bare(other.url) === bare(one.url));
-	if (at >= 0) return list[at].url === one.url ? list : list.with(at, one);
+	if (at >= 0) {
+		const old = list[at];
+		// Answers may come in another order than the questions were asked in.
+		if (one.asked < old.asked) return list;
+		// A login may have been renewed since.
+		const same = old.url === one.url && JSON.stringify(old.sent) === JSON.stringify(one.sent);
+		if (!same) return list.with(at, one);
+		return one.asked > old.asked ? list.with(at, { ...old, asked: one.asked }) : list;
+	}
 	return list.length < MOST ? [...list, one] : list;
 }
 

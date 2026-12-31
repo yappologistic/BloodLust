@@ -1,5 +1,5 @@
 import { Door, inWords } from "./lib/door.js";
-import { Found, wish } from "./lib/found.js";
+import { Found, isAt, wish } from "./lib/found.js";
 import { withSecrets } from "./lib/links.js";
 import { hostOf } from "./lib/rules.js";
 import { load } from "./lib/settings.js";
@@ -75,7 +75,9 @@ function foundRow(one) {
 	take.onclick = async () => {
 		take.disabled = true;
 		const storeId = await storeOf(api, tab);
-		const links = await withSecrets(api, [wish(one, tab.title)], { page: tab.url, storeId });
+		// The page may have asked again since this was drawn, with a new login.
+		const now = (await new Found(api).of(tab.id)).find((other) => isAt(other, one.url)) ?? one;
+		const links = await withSecrets(api, [wish(now, tab.title)], { page: tab.url, storeId });
 		const sent = await attempt(() => door.offer(links));
 		take.disabled = sent;
 		take.textContent = sent ? "Sent" : "Download";
