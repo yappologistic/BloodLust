@@ -215,6 +215,10 @@ pub struct Link {
     pub page: String,
     /// Sent with every request for it: cookies, for example.
     pub headers: Vec<Header>,
+    /// The browser has seen that it is the list of a stream, whatever its server calls it. Not every
+    /// browser says it.
+    #[serde(default)]
+    pub stream: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

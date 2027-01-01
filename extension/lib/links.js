@@ -20,14 +20,14 @@ export function usable(wishes) {
  * itself, so that a link never carries those of another site.
  */
 export async function withSecrets(api, wishes, { page = "", storeId, agent = globalThis.navigator.userAgent }) {
-	return Promise.all(wishes.map(({ url, name = "" }) => link(api, { url, name, page, storeId, agent })));
+	return Promise.all(wishes.map(({ url, name = "", stream }) => link(api, { url, name, stream, page, storeId, agent })));
 }
 
-async function link(api, { url, name, page, storeId, agent }) {
+async function link(api, { url, name, stream, page, storeId, agent }) {
 	const headers = [{ name: "User-Agent", value: agent }];
 	const cookie = await cookies(api, url, storeId);
 	if (cookie) headers.push({ name: "Cookie", value: cookie });
-	return { url, name, page: referrer(url, page), headers };
+	return { url, name, page: referrer(url, page), headers, ...(stream && { stream }) };
 }
 
 async function cookies(api, url, storeId) {

@@ -33,6 +33,7 @@ priv fn Found.over(move f: Found, old: Found) -> Found {
     if f.link.name.trim().is_empty() { f.link.name = old.link.name.clone() }
     if f.link.page.is_empty() { f.link.page = old.link.page.clone() }
     if f.link.headers.is_empty() { f.link.headers = old.link.headers.clone() }
+    if !f.link.stream { f.link.stream = old.link.stream }
     f
 }
 
@@ -149,7 +150,7 @@ priv fn Engine.add_found(mut e: Engine, mut d: DraftState, i: u64, files: Vec<Fo
         }
         let headers = [h.clone() for h in from.link.headers if goes_along(h.name, page, url)]
         lines.push(url.clone())
-        d.known.insert(url.clone(), Found { address, link: Link { url, name: "", page: file.page.clone(), headers } })
+        d.known.insert(url.clone(), Found { address, link: Link { url, name: "", page: file.page.clone(), headers, stream: false } })
     }
     if open > 0 {
         let words = if open == 1 { "1 file was" } else { "$open files were" }
@@ -192,7 +193,15 @@ priv fn Candidate.learn(mut c: Candidate, more: Found) {
     if found == c.found { return }
     c.found = found
     c.turn += 1
-    if !c.named && !c.found.link.name.trim().is_empty() {
+    let became = c.found.link.stream && !(c.item.kind is .Stream)
+    if became {
+        // What is known of the list is not true of the film.
+        c.item.kind = .Stream
+        c.item.size = .None
+        c.item.resumable = .None
+        c.answer = .None
+    }
+    if !c.named && (became || !c.found.link.name.trim().is_empty()) {
         let name = file_name(NameHints { given: c.found.link.name.clone(), url: c.item.url.clone() })
         c.item.name = if c.item.kind is .Stream { stream_name(name) } else { name }
     }
@@ -201,8 +210,8 @@ priv fn Candidate.learn(mut c: Candidate, more: Found) {
 
 priv fn Engine.candidate(mut e: Engine, move a: Address, d: DraftState) -> Candidate {
     e.last_key += 1
-    let link = if d.known.get_view(a.url) is .Some(f) { f.link.clone() } else { Link { url: a.url.clone(), name: "", page: "", headers: [] } }
-    let stream = is_playlist("", a.url)
+    let link = if d.known.get_view(a.url) is .Some(f) { f.link.clone() } else { Link { url: a.url.clone(), name: "", page: "", headers: [], stream: false } }
+    let stream = link.stream || is_playlist("", a.url)
     let name = file_name(NameHints { given: link.name.clone(), url: a.url.clone() })
     let item = DraftItem {
         key: e.last_key, url: a.url.clone(), name: if stream { stream_name(name) } else { name }, folder: "", kind: if stream { .Stream } else { .File },
@@ -571,14 +580,33 @@ priv fn Engine.take_in(mut e: Engine, d: DraftState, i: u64, how: Duplicates, st
     .Some(id)
 }
 
+/// A file that has not begun turns out to be the list of a stream.
+priv fn Engine.promote(mut e: Engine, id: u64) {
+    let .Some(item) = e.list.view(id) else { return }
+    let (folder, one_case) = (item.view.folder.clone(), e.list.one_case)
+    let name = e.free_name(folder, stream_name(item.view.name), id)
+    e.list.change(id) { mut item =>
+        item.goes_to(folder, name, one_case)
+        item.view.kind = .Stream
+        item.view.size = .None
+        item.view.resumable = .None
+        item.same_as = ""
+        item.modified = 0
+    }
+}
+
 /// Gives a link to a download that is there. False when it is finished, and has no use for it.
 priv fn Engine.refresh(mut e: Engine, id: u64, c: Candidate, user: str, password: str, start: Start) -> bool {
     let .Some(item) = e.list.view(id) else { return false }
     if item.view.status is .Finished { return false }
+    let becomes = c.found.link.stream && item.view.kind is .File
+    // What has come of its list is no part of the film.
+    if becomes && (is_going(item.view.status) || item.view.done > 0) { return false }
     // It is on its way with this very link.
     if item.view.url == c.item.url && is_going(item.view.status) { return true }
     let link: view Link = c.found.link
     let going = is_going(item.view.status) || item.view.status is .Failed
+    if becomes { e.promote(id) }
     let _ = e.lead_to(id, c.item.url)
     if !link.headers.is_empty() { e.edit_download(id, .Headers(link.headers.clone())) }
     if !link.page.is_empty() { e.edit_download(id, .Page(link.page.clone())) }

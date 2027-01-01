@@ -215,7 +215,7 @@ pub fn Engine.stream_answered(mut e: Engine, number: u64, what: StreamAsk, move 
     if e.runs[i].goal is .Some(_) { return }
     match what {
         .List => match move reply {
-            .Text { answer, body } => if e.is_file_after_all(i, answer) { e.take_as_file(i) } else { e.read_list_of(i, answer.url, body) }
+            .Text { answer, body } => if !is_list(body) && e.is_file_after_all(i, answer) { e.take_as_file(i) } else { e.read_list_of(i, answer.url, body) }
             .Failed(trouble) => e.list_failed(i, trouble)
             _ => {}
         }

@@ -295,3 +295,59 @@ test("the bar over a video offers what plays there, and sends it", async () => {
 	assert.deepEqual(gone, { answer: "The page plays something else by now.", sent: [] });
 	assert.equal((await run({ playing: film.url, take: film.url }, { status: 401 })).answer, "BloodLust does not know this browser. Enter the key from its settings.");
 });
+
+test("a film is known by its first bytes, and the page gets all of it", async () => {
+	const api = browser({ settings: { bar: true } });
+	const filters = [];
+	api.webRequest.filterResponseData = () => {
+		const own = { written: [], write: (data) => own.written.push(data), disconnect: () => (own.gone = true) };
+		filters.push(own);
+		return own;
+	};
+	const { heard, fetch } = door(204);
+	start(api, fetch);
+	const comes = async (url, type, text, more = {}) => {
+		const answer = { tabId: 1, requestId: url, url, method: "GET", type: "xmlhttprequest", statusCode: 200, responseHeaders: [{ name: "Content-Type", value: type }], ...more };
+		const before = filters.length;
+		await api.webRequest.onHeadersReceived.fire(answer);
+		if (filters.length === before) return false;
+		// The beginning comes in parts, and a short answer ends before there is enough of it.
+		const parts = [text.slice(0, 4), text.slice(4)].map((part) => Uint8Array.from(part, (one) => one.charCodeAt(0)).buffer);
+		for (const data of parts) filters.at(-1).ondata({ data });
+		if (!filters.at(-1).gone) filters.at(-1).onstop();
+		assert.deepEqual([filters.at(-1).written, filters.at(-1).gone], [parts, true]);
+		return true;
+	};
+	assert.equal(await comes("https://a.org/get?list=1", "text/html; charset=utf-8", "\u00ef\u00bb\u00bf#EXTM3U\n#EXTINF:4,\n"), true);
+	assert.equal(await comes("https://a.org/words", "text/plain", "What is #EXTM3U?"), true);
+	assert.equal(await comes("https://a.org/film", "application/octet-stream", "\0\0\0\u0020ftypisom"), true);
+	// What says plainly what it is, and what does not begin at its beginning, is left alone.
+	assert.equal(await comes("https://a.org/data", "application/json", "#EXTM3U"), false);
+	assert.equal(await comes("https://a.org/sent", "text/plain", "#EXTM3U", { method: "POST" }), false);
+	assert.equal(await comes("https://a.org/later", "text/plain", "#EXTM3U", { statusCode: 206, responseHeaders: [{ name: "Content-Range", value: "bytes 100-200/300" }] }), false);
+	await new Promise((next) => setTimeout(next, 20));
+	const kept = api.storage.session.kept["found:1"].map(({ url, kind, name }) => [url, kind, name]);
+	assert.deepEqual(kept, [["https://a.org/get?list=1", "stream", "get"], ["https://a.org/film", "video", "film.mp4"]]);
+	const tab = { id: 1, url: "https://a.org/film", title: "The crypt" };
+	await new Promise((next) => api.runtime.onMessage.fire({ playing: "blob:https://a.org/1", take: "https://a.org/get?list=1" }, { tab, url: tab.url }, next));
+	const [link] = heard.at(-1).body.offer.links;
+	assert.deepEqual([link.name, link.stream], ["The crypt", true]);
+});
+
+test("a film that a page puts together itself is found by its files, but not by the pieces of a stream", async () => {
+	const file = (name, kind = "video") => ({ url: `https://cdn.org/${name}`, kind, size: null, name });
+	const pieces = [1, 2, 3, 4].map((at) => file(`piece-${at}.mp4`));
+	const run = async (list) => {
+		const api = browser({ settings: { bar: true } });
+		api.storage.session.kept["found:2"] = list;
+		start(api, door(204).fetch);
+		const sender = { tab: { id: 2, url: "https://a.org/", title: "" }, url: "https://a.org/" };
+		const answer = await new Promise((next) => api.runtime.onMessage.fire({ playing: "blob:https://a.org/1" }, sender, next));
+		return answer.map(({ name }) => name);
+	};
+	assert.deepEqual(await run([file("film.mp4"), file("sound.m4a", "audio"), ...pieces]), ["film.mp4", "sound.m4a"]);
+	// Whole films may be numbered, too.
+	const films = [1, 2, 3, 4].map((at) => ({ ...file(`film${at}.mp4`), size: 700_000_000 }));
+	assert.equal((await run([...films, ...pieces])).length, 4);
+	assert.deepEqual(await run([file("film.mp4"), file("s.m3u8", "stream")]), ["s.m3u8"]);
+});

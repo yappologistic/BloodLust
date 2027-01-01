@@ -175,6 +175,8 @@ pub struct Link {
     pub page: str
     /// Sent with every request for it: cookies, for example.
     pub headers: Vec<Header>
+    /// The browser has seen that it is the list of a stream, whatever its server calls it.
+    pub stream: bool
 }
 
 @derive(std.Json, std.Eq, std.Show)

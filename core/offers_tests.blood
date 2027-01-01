@@ -6,7 +6,7 @@ priv const COOKIE: str = "secret=1"
 /// One link, as an extension sends it.
 priv fn from_browser(url: str, name: str) -> Offer {
     let headers: Vec<Header> = [Header { name: "Cookie", value: COOKIE.clone() }]
-    Offer { via: .Browser, links: [Link { url: url.clone(), name: name.clone(), page: "https://a.org/", headers }], ..one_link("") }
+    Offer { via: .Browser, links: [Link { url: url.clone(), name: name.clone(), page: "https://a.org/", headers, stream: false }], ..one_link("") }
 }
 
 test "a link from the browser is asked for as it is, whatever is in it" {
@@ -92,7 +92,7 @@ test "a link in the dialog that comes again from the browser takes over what is 
         assert w.window.draft is .Some(d) && d.items.len() == 1 && d.text == url
         assert w.window.draft is .Some(d) && d.items[0].fault is .None && d.items[0].chosen && d.items[0].size == .Some(1_000)
         // The same once more, with less than is known: nothing is lost, and nobody is asked.
-        w.send(.Offer { value: Offer { quiet: false, links: [Link { url: url.clone(), name: "", page: "", headers: [] }], ..one_link(url) } })
+        w.send(.Offer { value: Offer { quiet: false, links: [Link { url: url.clone(), name: "", page: "", headers: [], stream: false }], ..one_link(url) } })
         assert w.window.draft is .Some(d) && d.text == url && !(w.calls.any { c => c.1 is .Look { .. } })
         w.send(.AcceptDraft { start: .Later })
         let d = w.shown(1)
@@ -222,5 +222,64 @@ test "the login of a site is not sent in the open for a file that was found" {
         w.rest()
         assert w.window.draft is .Some(d) && [i.url.clone() for i in d.items] == [start.clone(), free.clone()]
         assert w.window.notices.any({ n => n.message == "1 file was left out." }) && w.wrong == ""
+    }
+}
+
+test "a file in the list that turns out to be a stream is loaded as one" {
+    let url = "https://a.org/watch?id=5"
+    let w = World.new(2)
+    w.web.insert(url.clone(), Served { size: 44, media: "text/plain", body: "#EXTM3U\n#EXTINF:4,\n0.ts\n#EXT-X-ENDLIST\n" })
+    w.web.insert("https://a.org/0.ts", Served { size: 1_000 })
+    w.open()
+    w.send(.Offer { value: Offer { quiet: false, ..one_link(url) } })
+    w.rest()
+    w.send(.AcceptDraft { start: .Later })
+    assert w.shown(1).kind is .File
+    let offer = from_browser(url, "")
+    offer.links[0].stream = true
+    w.send(.Offer { value: Offer { quiet: true, ..offer } })
+    w.rest()
+    let d = w.shown(1)
+    assert d.kind is .Stream && d.status is .Finished && d.done == 1_000 && d.name.ends_with(".ts") && w.window.order.len() == 1 && w.wrong == ""
+}
+
+test "what was known of the list of a stream is not said of its film" {
+    let url = "https://a.org/watch?id=5"
+    let w = World.new(2)
+    w.web.insert(url.clone(), Served { size: 44, media: "text/plain", body: "#EXTM3U\n#EXTINF:4,\n0.ts\n#EXT-X-ENDLIST\n" })
+    w.open()
+    w.send(.Offer { value: Offer { quiet: false, ..one_link(url) } })
+    w.rest()
+    assert w.window.draft is .Some(d) && d.items[0].size == .Some(44)
+    let offer = from_browser(url, "")
+    offer.links[0].stream = true
+    w.send(.Offer { value: Offer { quiet: false, ..offer } })
+    w.rest()
+    assert w.window.draft is .Some(d) && d.items[0].size is .None && d.items[0].name == "watch.ts" && d.size == 0
+    w.send(.AcceptDraft { start: .Later })
+    let d = w.shown(1)
+    assert d.kind is .Stream && d.size is .None && w.wrong == ""
+}
+
+test "a stream is one by what is in it, whatever its server calls it" {
+    let url = "https://a.org/watch?id=5"
+    for quiet in [true, false] {
+        let w = World.new(2)
+        w.web.insert(url.clone(), Served { size: 0, media: "text/html", body: "#EXTM3U\n#EXTINF:4,\n0.ts\n#EXT-X-ENDLIST\n" })
+        w.web.insert("https://a.org/0.ts", Served { size: 1_000 })
+        w.open()
+        // It may have been pasted before the browser knew better.
+        if !quiet {
+            w.send(.Offer { value: Offer { quiet, ..one_link(url) } })
+            w.rest()
+        }
+        let offer = from_browser(url, "The crypt")
+        offer.links[0].stream = true
+        w.send(.Offer { value: Offer { quiet, ..offer } })
+        w.rest()
+        if !quiet { w.send(.AcceptDraft { start: .Now }) }
+        w.rest()
+        let d = w.shown(1)
+        assert d.kind is .Stream && d.status is .Finished && d.name == "The crypt.ts" && w.wrong == ""
     }
 }

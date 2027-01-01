@@ -72,7 +72,7 @@ test "every byte of a stream counts, and with all pieces here it is put together
         w.open()
         w.set_quota(400_000, 5)
         let from = w.now.ms
-        w.send(.Offer { value: Offer { links: [Link { url: "https://a.org/s.m3u8", name: "", page: "", headers: [] }], ..one_link("") } })
+        w.send(.Offer { value: Offer { links: [Link { url: "https://a.org/s.m3u8", name: "", page: "", headers: [], stream: false }], ..one_link("") } })
         // The limit is reached when only the rest of the work is left.
         w.until("all pieces") { w => w.e.runs.any { r => r.is_whole() } }
         assert w.e.realm.counted == 300_000

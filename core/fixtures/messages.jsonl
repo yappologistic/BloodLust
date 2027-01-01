@@ -2,7 +2,7 @@
 {"hello":{"appVersion":"1.0.0","dataDir":"C:\\Users\\Ana\\AppData\\Local\\BloodLust","downloadDir":"C:\\Users\\Ana\\Downloads","os":"windows","utcOffset":60}}
 {"hello":{"appVersion":"1.0.0","dataDir":"/Users/ana/Library/Application Support/BloodLust","downloadDir":"/Users/ana/Downloads","os":"macos","utcOffset":0}}
 {"offer":{"via":"window","text":"see https://example.org/part[01-03].rar\nand «b»","links":[],"quiet":false,"folder":null,"queue":null,"start":"now"}}
-{"offer":{"via":"browser","text":"","links":[{"url":"https://example.org/a%20b.zip","name":"","page":"https://example.org/","headers":[{"name":"Cookie","value":"a=1; b=\"2\""}]}],"quiet":true,"folder":"/srv/in","queue":2,"start":"later"}}
+{"offer":{"via":"browser","text":"","links":[{"url":"https://example.org/a%20b.zip","name":"","page":"https://example.org/","headers":[{"name":"Cookie","value":"a=1; b=\"2\""}],"stream":true}],"quiet":true,"folder":"/srv/in","queue":2,"start":"later"}}
 {"offer":{"via":"clipboard","text":"see https://example.org/part[01-03].rar\nand «b»","links":[],"quiet":false,"folder":null,"queue":null,"start":"now"}}
 {"offer":{"via":"drop","text":"see https://example.org/part[01-03].rar\nand «b»","links":[],"quiet":false,"folder":null,"queue":null,"start":"now"}}
 {"offer":{"via":"command","text":"see https://example.org/part[01-03].rar\nand «b»","links":[],"quiet":false,"folder":null,"queue":null,"start":"now"}}

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+The extension:
+
+- In Firefox and its kin a stream or a film is known by its first bytes, too, where a server does not say what it
+  sends.
+- The bar finds the files of a video that the page puts together itself, and not only its streams.
+
 ## 1.1.0 (2026-12-31)
 
 Downloads:

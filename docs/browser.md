@@ -64,6 +64,8 @@ mark.
   the file twice.
 - Many players put a video together in the page, and it has no address of its own. BloodLust takes the
   stream behind it if the page has loaded exactly one. Otherwise look behind the button.
+- Some servers do not say that they send a stream. In Firefox the extension then looks at the first bytes
+  of the answer. Chromium lets no extension do that, and may warn about the permission for it.
 
 ## When something is wrong
 

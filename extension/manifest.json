@@ -49,7 +49,9 @@
 		"scripting",
 		"storage",
 		"webNavigation",
-		"webRequest"
+		"webRequest",
+		"webRequestBlocking",
+		"webRequestFilterResponse"
 	],
 	"host_permissions": ["http://*/*", "https://*/*"],
 	"content_security_policy": {

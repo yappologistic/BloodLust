@@ -66,10 +66,13 @@ pub fn stream_name(name: str) -> str {
     if ending == "ts" || ending == "mp4" { name.clone() } else { "$name.ts" }
 }
 
+/// Every list begins with this, whatever its server calls it.
+pub fn is_list(text: str) -> bool { (std.text.strip_prefix(text, "\u{feff}") ?? text).trim().starts_with("#EXTM3U") }
+
 /// `url` is where `text` came from: what is inside may be relative to it.
 pub fn read_playlist(text: str, url: str) -> Playlist fails { NoPlaylist } {
     let bare: str = std.text.strip_prefix(text, "\u{feff}") ?? text
-    if !bare.trim().starts_with("#EXTM3U") { fail .Odd }
+    if !is_list(text) { fail .Odd }
     let lines = [l.trim().clone() for l in bare.split("\n") if !l.trim().is_empty()]
     if lines.any({ l => l.starts_with("#EXT-X-STREAM-INF:") }) { return .Variants(read_variants(lines, url)?) }
     .Pieces(read_pieces(lines, url)?)
